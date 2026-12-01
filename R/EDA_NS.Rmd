@@ -68,7 +68,9 @@ dat17 <- read_xpt("../data/LLCP2017.XPT")
 Recode the states in each year since states that didn't collect enough data for a given year weren't included in the dataset
 
 ```{r}
-sub_dat25 <- dat25 |> select(c("_STATE", "_AGEG5YR","SEXVAR", "PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "EDUCA", "_HCVU654", "_RACE", "RENTHOM1", "MARITAL", "TYPCNT10", "PRIMINS2")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU654', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNT10", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="PRIMINS2")
+sub_dat25 <- dat25 |> select(c("_STATE", "_AGEG5YR","SEXVAR", "PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "EDUCA", "_HCVU654", "_RACE", "RENTHOM1", "MARITAL", "TYPCNT10", "PRIMINS2","IYEAR",
+  "IMONTH",
+  "IDAY")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU654', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNT10", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="PRIMINS2")
 
 state_labels_2025 <- c(
   `1`  = "Alabama",
@@ -139,7 +141,9 @@ sub_dat25 <- sub_dat25 |>
 ```
 
 ```{r}
-sub_dat24 <- dat24 |> select(c("_STATE","_AGEG5YR","SEXVAR","PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "EDUCA", "_HCVU654","_RACE", "RENTHOM1", "MARITAL", "TYPCNTR9", "PRIMINS2")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU654', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR9", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="PRIMINS2")
+sub_dat24 <- dat24 |> select(c("_STATE","_AGEG5YR","SEXVAR","PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "EDUCA", "_HCVU654","_RACE", "RENTHOM1", "MARITAL", "TYPCNTR9", "PRIMINS2","IYEAR",
+  "IMONTH",
+  "IDAY")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU654', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR9", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="PRIMINS2")
 
 state_labels_2024 <- c(
   `1`  = "Alabama",
@@ -212,7 +216,9 @@ sub_dat24 <- sub_dat24 |>
 
 ```{r}
 # Roe v. Wade was overturned on June 24, 2022
-sub_dat22 <- dat22 |> select(c("_STATE","_AGEG5YR","SEXVAR","IMONTH","IDAY","IYEAR","PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "MARITAL","EDUCA", "_HCVU652", "_RACE1", "TYPCNTR9", "RENTHOM1", "PRIMINSR")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU652', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR9", HOME="RENTHOM1", RACE="_RACE1", TYPEINS="PRIMINSR") 
+sub_dat22 <- dat22 |> select(c("_STATE","_AGEG5YR","SEXVAR","IMONTH","IDAY","IYEAR","PREGNANT", "MENTHLTH", "EMPLOY1","_INCOMG1", "MARITAL","EDUCA", "_HCVU652", "_RACE1", "TYPCNTR9", "RENTHOM1", "PRIMINSR","IYEAR",
+  "IMONTH",
+  "IDAY")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG1', INSURANCE='_HCVU652', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR9", HOME="RENTHOM1", RACE="_RACE1", TYPEINS="PRIMINSR") 
 state_labels_2022 <- c(
   `1`  = "Alabama",
   `2`  = "Alaska",
@@ -285,7 +291,9 @@ sub_dat22 <- sub_dat22 |>
 ```
 
 ```{r}
-sub_dat19 <- dat19 |> select(c("_STATE","_AGEG5YR","SEXVAR","PREGNANT","MENTHLTH","EMPLOY1","_INCOMG", "EDUCA", "_HCVU651", "_RACE", "RENTHOM1", "MARITAL", "TYPCNTR8", "HLTHCVR1")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG', INSURANCE='_HCVU651', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR8", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="HLTHCVR1")
+sub_dat19 <- dat19 |> select(c("_STATE","_AGEG5YR","SEXVAR","PREGNANT","MENTHLTH","EMPLOY1","_INCOMG", "EDUCA", "_HCVU651", "_RACE", "RENTHOM1", "MARITAL", "TYPCNTR8", "HLTHCVR1","IYEAR",
+  "IMONTH",
+  "IDAY")) |> filter(SEXVAR==2) |> select(-SEXVAR) |> rename(INCOME='_INCOMG', INSURANCE='_HCVU651', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR8", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="HLTHCVR1")
 state_labels_2019 <- c(
   `1`  = "Alabama",
   `2`  = "Alaska",
@@ -356,7 +364,9 @@ sub_dat19 <- sub_dat19 |>
 ```
 
 ```{r}
-sub_dat17 <- dat17 |> select(c("_STATE", "_AGEG5YR", "SEX","PREGNANT", "MENTHLTH", "EMPLOY1", "_INCOMG", "EDUCA", "_HCVU651",  "_RACE", "RENTHOM1", "MARITAL", "TYPCNTR7", "HLTHCVR1")) |> filter(SEX==2) |> select(-SEX) |> rename(INCOME='_INCOMG', INSURANCE='_HCVU651', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR7", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="HLTHCVR1")
+sub_dat17 <- dat17 |> select(c("_STATE", "_AGEG5YR", "SEX","PREGNANT", "MENTHLTH", "EMPLOY1", "_INCOMG", "EDUCA", "_HCVU651",  "_RACE", "RENTHOM1", "MARITAL", "TYPCNTR7", "HLTHCVR1", "IYEAR",
+  "IMONTH",
+  "IDAY")) |> filter(SEX==2) |> select(-SEX) |> rename(INCOME='_INCOMG', INSURANCE='_HCVU651', EMPLOY='EMPLOY1', FAMILY_PLANNING="TYPCNTR7", "HOME"=RENTHOM1, RACE="_RACE", TYPEINS="HLTHCVR1")
 state_labels_2017 <- c(
   `1`  = "Alabama",
   `2`  = "Alaska",
@@ -648,7 +658,6 @@ sub_dat25 |> rename(age = "_AGEG5YR") |>
 ```
 
 ## merge relevant questionnaire years
-
 ```{r}
 data_list <- list(
   `2017` = sub_dat17,
@@ -677,53 +686,47 @@ vars_to_keep <- c(
   "IDAY"
 )
 
-analysis_data <- purrr::imap_dfr(
-  data_list,
-  function(dataset, year) {
+date_vars <- c("IYEAR", "IMONTH", "IDAY")
 
-    year <- as.integer(year)
+analysis_data <- purrr::imap_dfr(data_list, function(dataset, year) {
+  year <- as.integer(year)
 
+  dataset <- dataset |>
+    dplyr::select(dplyr::any_of(vars_to_keep)) |>
+    dplyr::mutate(
+      dplyr::across(
+        dplyr::all_of(date_vars),
+        \(x) as.integer(trimws(as.character(x)))
+      ),
+      YEAR = year
+    )
+
+  if (year == 2022) {
     dataset <- dataset |>
-      dplyr::select(dplyr::any_of(vars_to_keep)) |>
       dplyr::mutate(
-        YEAR = year
+        date = as.Date(sprintf("%04d-%02d-%02d", IYEAR, IMONTH, IDAY)),
+        post_ban = dplyr::case_when(
+          date < as.Date("2022-06-24") ~ 0L,
+          date >= as.Date("2022-06-24") ~ 1L,
+          TRUE ~ NA_integer_
+        )
       )
-
-    if (year == 2022) {
-      dataset <- dataset |>
-        dplyr::mutate(
-          IYEAR = as.integer(as.character(IYEAR)),
-          IMONTH = as.integer(as.character(IMONTH)),
-          IDAY = as.integer(as.character(IDAY)),
-
-          date = as.Date(
-            sprintf("%04d-%02d-%02d", IYEAR, IMONTH, IDAY)
-          ),
-
-          post_ban = dplyr::case_when(
-            date < as.Date("2022-06-24") ~ 0L,
-            date >= as.Date("2022-06-24") ~ 1L,
-            TRUE ~ NA_integer_
-          )
+  } else {
+    dataset <- dataset |>
+      dplyr::mutate(
+        date = as.Date(NA),
+        post_ban = dplyr::case_when(
+          YEAR <= 2021 ~ 0L,
+          YEAR >= 2023 ~ 1L,
+          TRUE ~ NA_integer_
         )
-    } else {
-      dataset <- dataset |>
-        dplyr::mutate(
-          date = as.Date(NA),
-
-          post_ban = dplyr::case_when(
-            YEAR <= 2021 ~ 0L,
-            YEAR >= 2023 ~ 1L,
-            TRUE ~ NA_integer_
-          )
-        )
-    }
-
-    dataset
+      )
   }
-) |>
-  dplyr::rename(STATE = `_STATE`) |> select(-c(IYEAR, IMONTH, IDAY, date))
 
+  dataset
+}) |>
+  dplyr::rename(STATE = `_STATE`) |>
+  dplyr::select(-c(date, YEAR))
 
 # check that post ban was correctly created
 analysis_data |> filter(YEAR == 2025) |> janitor::tabyl(post_ban)
@@ -732,6 +735,7 @@ analysis_data |> filter(YEAR == 2022) |> janitor::tabyl(post_ban)
 analysis_data |> filter(YEAR == 2019) |> janitor::tabyl(post_ban)
 analysis_data |> filter(YEAR == 2017) |> janitor::tabyl(post_ban)
 ```
+
 
 ## create U.S. census regions
 
@@ -812,6 +816,8 @@ analysis_data_v2 <- analysis_data |>
     census_region_lookup,
     by = "STATE"
   ) |> filter(!is.na(REGION)) |> rename(AGEG5YR = "_AGEG5YR")
+
+write.csv(analysis_data_v2, "analytic_data.csv", row.names = F)
 ```
 
 

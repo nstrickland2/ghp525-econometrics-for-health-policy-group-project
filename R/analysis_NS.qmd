@@ -1,0 +1,190 @@
+---
+title: "analysis_NS"
+format: pdf
+editor: 
+  markdown: 
+    wrap: 72
+---
+
+```{r}
+library(readr)
+state_month_exposure <- read.csv("../abortion_exposure_state_month_2017_2025.csv")
+dat <- read.csv("analytic_data.csv")
+str(state_month_exposure)
+head(state_month_exposure)
+```
+
+```{r}
+# merge data
+dat <- dat |> rename(state = STATE,
+              month = IMONTH,
+              year = IYEAR)
+state_month_exposure <- state_month_exposure |> rename(state = state_name)
+
+analytic_sample <- left_join(state_month_exposure, dat, by = c("state", "month", "year")) |> rename_with(tolower) |> filter(year %in% c(2017, 2019, 2022, 2024, 2015))
+```
+
+```{r}
+head(analytic_sample)
+table(analytic_sample$ban_cat_mid)
+
+analytic_sample <- analytic_sample |> mutate(
+  ban_cat_mid = fct_relevel(ban_cat_mid, "None or >=18 wk")
+)
+# verify that no ban is reference level
+levels(analytic_sample$ban_cat_mid)
+```
+
+```{r}
+table(analytic_sample$pregnant)
+analytic_sample <- analytic_sample |> filter(
+  pregnant == 1 | pregnant == 2
+) |> mutate(pregnant = ifelse(pregnant == 2, 0, 1))
+
+table(analytic_sample$pregnant)
+```
+
+pregnant outcome: 6 = Age 45 to 49 (menopause starts around this age
+range) Pregnancy Status `1` = "Yes", `2` = "No", `7` = "Don't know", `9`
+= "Refused"
+
+$$
+Y_{ist} = \beta_1 \cdot \mathrm{Ban15}_{st} + \beta_2
+\cdot \mathrm{Ban6}_{st} + \beta_3 \cdot \mathrm{BanTotal}_{st} +
+X_{ist} \cdot \gamma + \alpha_s + \lambda_t + \varepsilon_{ist}
+$$
+We control for state and survey year fixed effects in addition to the following covariates.
+
+covariates to adjust for: age (five-year groups) race and ethnicity
+educational attainment household income category employment status
+health insurance coverage
+
+`pregnant` = current pregnancy status (1=yes, 2=no, 7=don't know,
+9=refused) `education` = educational attainment (1=no high school;
+2=high school, 3 = some college, 4 = college, 5 = graduate, 9 = don't know)  
+`employment status` = employment
+status (1 = employed for wages, 2 = self-employed, 3 = out of work for 1
+year or more, 4 = out of work for less than 1 year, 5 = homemaker, 6 =
+student, 7 = retired, 8 = unable to work, 9 = refused)
+
+`household income` = income categories (1=less than 15k, 2=15k to 25k,
+3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or
+more, 9=don't know)
+
+`insurance` = Respondents aged 18-64 who have any form of health
+insurance (1=yes, 2=no, 9=don't know) - consider finding a database that
+focuses on Medicaid access at the state level and use this as a
+confounder to address omitted variable bias at the state level
+
+`race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native
+american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial,9=don't
+know)
+
+
+```{r}
+# unweighted state-level pregnancy rate - will need to account for state population size
+library(tidyverse)
+library(ggplot2)
+
+# Rate per 1,000 people in each state-year
+state_year_rates <- analytic_sample %>%
+  group_by(state, year, ban_cat_mid) %>%
+  summarise(
+    rate = mean(pregnant, na.rm = TRUE) * 1000,
+    .groups = "drop"
+  )
+
+# Average state rate within each ban group and year
+plot_data <- state_year_rates %>%
+  group_by(ban_cat_mid, year) %>%
+  summarise(
+    mean_rate = mean(rate, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+plot_data$ban_cat_mid <- factor(
+  plot_data$ban_cat_mid,
+  levels = c("None or >=18 wk", "~6 wk ban", "12-15 wk ban", "Total ban")
+)
+
+ban_colors <- c(
+  "None or >=18 wk"       = "#2166AC",
+  "~6 wk ban"  = "#FDAE61",
+  "12-15 wk ban"  = "#F46D43",
+  "Total ban"  = "#A50026"
+)
+
+p_1 <- ggplot(plot_data, aes(x = year, y = mean_rate,
+                      color = ban_cat_mid, group = ban_cat_mid)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  geom_vline(
+    xintercept = 2022,
+    linetype = "dashed",
+    color = "grey35"
+  ) +
+  annotate(
+    "text",
+    x = 2022,
+    y = Inf,
+    label = "Dobbs (June 24, 2022)",
+    vjust = -0.5,
+    color = "grey25",
+    size = 3.5
+  ) +
+  coord_cartesian(clip = "off") +
+  scale_color_manual(
+    values = ban_colors,
+    breaks = names(ban_colors)
+  ) +
+  labs(
+    x = "Year",
+    y = "Pregnancy rate per 1,000",
+    color = "Ban group",
+    title = "U.S. Pregnancy Trends by Ban Level",
+    caption = "Note: Lines show unweighted means of state-level rates."
+  ) +
+  theme_minimal() 
+  
+ggsave(
+  filename = "pregnancy_trends.png",
+  plot = p_1,
+  width = 8,
+  height = 5,
+  units = "in",
+  dpi = 300
+)
+# verify if restrictive bans exclusively occur 2022 and onward
+state_year_rates |> filter(ban_cat_mid == "Total ban")
+state_year_rates |> filter(ban_cat_mid == "~6 wk ban")
+state_year_rates |> filter(ban_cat_mid == "12-15 wk ban")
+```
+
+```{r}
+mod <- lm(pregnant ~ as.factor(ban_cat_mid) + as.factor(state) + as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(employ) + as.factor(insurance) + as.factor(year), analytic_sample)
+summary(mod)
+```
+
+```{r}
+library(sandwich)
+library(lmtest)
+coeftest(mod, vcovCL(mod, cluster = ~ state,
+                       type = "HC1"))
+```
+
+
+# linear probability model with state and year fixed effects
+```{r}
+library(fixest)
+
+m <- feols(
+  pregnant ~ i(ban_cat_mid, ref = "None or >=18 wk") +
+    as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(employ) + as.factor(insurance) |
+    as.factor(state) + as.factor(year),
+  data = analytic_sample,
+  vcov = ~state
+)
+
+summary(m)
+```
+
