@@ -1,0 +1,579 @@
+---
+title: "Abortion Policy and Current Pregnancy"
+subtitle: "BRFSS analysis, 2017–2025"
+output:
+  pdf_document:
+    latex_engine: xelatex
+geometry: margin=0.75in
+---
+
+```{r setup, include=FALSE}
+# echo = FALSE keeps the R code out of the PDF. The code still runs.
+# The size settings control the default figure width and height in inches.
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE,
+                      fig.width = 7, fig.height = 4.65, fig.align = "center")
+```
+
+## Overview
+
+This analysis combines BRFSS survey data from 2017, 2019, 2022, 2024, and 2025 with a monthly state-level abortion-policy exposure dataset. Each respondent is matched to the policy category in effect in their state during their interview month.
+
+The primary outcome is current pregnancy among women ages 18–49. The primary model is an unweighted linear probability model with state and survey-year fixed effects and standard errors clustered by state.
+
+## 1. Load packages and import the data
+
+This assumes the five BRFSS XPT files are in a `data` folder and the policy CSV is in the R project folder. Adjust paths if needed.
+
+```{r, results='hide'}
+# haven reads SAS transport (XPT) files. tidyverse handles tables and plots.
+# lmtest and sandwich run coefficient tests with clustered standard errors.
+library(haven)
+library(tidyverse)
+library(lmtest)
+library(sandwich)
+
+policy_raw <- read_csv("abortion_exposure_state_month_2017_2025.csv",
+                       show_col_types = FALSE)
+```
+
+## 2. Harmonize BRFSS variables across survey years
+
+The function below creates common variables across the five waves. It preserves numeric state FIPS codes for merging and retains interview month.
+
+```{r, results='hide'}
+# Run the same import steps for each wave. The arguments tell the function
+# which original column names hold sex, income, insurance, and race that year.
+read_brfss <- function(year, sex, income, insurance, race) {
+  # Some local XPT filenames end with a space. This pattern accepts those
+  # files while excluding similarly named copies such as "LLCP2019.XPT  2".
+  filename <- paste0("^LLCP", year, "[.]XPT[[:space:]]*$")
+  path <- list.files("data", pattern = filename,
+                     ignore.case = TRUE, full.names = TRUE)
+  if (length(path) != 1L) stop("Expected one BRFSS XPT file for ", year)
+
+  # The left side is the name used in this analysis. The right side is the
+  # original XPT name. Read just these columns because each file is large.
+  columns <- c(
+    STATE_FIPS = "_STATE", AGEG5YR = "_AGEG5YR",
+    IMONTH = "IMONTH", INTERVIEW_YEAR = "IYEAR", SEX = sex,
+    PREGNANT = "PREGNANT", EMPLOY = "EMPLOY1", INCOME = income,
+    EDUCA = "EDUCA", INSURANCE = insurance, RACE = race,
+    LLCPWT = "_LLCPWT", STSTR = "_STSTR", PSU = "_PSU"
+  )
+  raw <- read_xpt(path, col_select = all_of(unname(columns)))
+
+  # all_of(columns) uses the mapping above to rename the selected columns.
+  # Remove SAS value labels so the cleaning steps work with the actual codes.
+  # YEAR names the survey wave. INTERVIEW_YEAR is the calendar year used
+  # for the policy match, since interviews can occur outside the wave year.
+  raw |>
+    select(all_of(columns)) |>
+    zap_labels() |>
+    mutate(
+      YEAR = year,
+      INTERVIEW_YEAR = as.integer(INTERVIEW_YEAR),
+      # BRFSS records interview months as numeric codes from 1 to 12.
+      IMONTH = as.integer(IMONTH)
+    ) |>
+    filter(SEX == 2) |>  # BRFSS code 2 identifies women in these files.
+    select(-SEX)
+}
+```
+
+Apply the year-specific variable names:
+
+```{r, results='hide'}
+brfss17 <- read_brfss(2017, "SEX",    "_INCOMG",  "_HCVU651", "_RACE")
+brfss19 <- read_brfss(2019, "SEXVAR", "_INCOMG",  "_HCVU651", "_RACE")
+brfss22 <- read_brfss(2022, "SEXVAR", "_INCOMG1", "_HCVU652", "_RACE1")
+brfss24 <- read_brfss(2024, "SEXVAR", "_INCOMG1", "_HCVU654", "_RACE")
+brfss25 <- read_brfss(2025, "SEXVAR", "_INCOMG1", "_HCVU654", "_RACE")
+
+# Stack the five files vertically. Each row is one respondent.
+brfss_all <- bind_rows(brfss17, brfss19, brfss22, brfss24, brfss25)
+```
+
+## 3. Restrict the sample and clean variables
+
+The analytic sample is women ages 18–49. In BRFSS, `_AGEG5YR` values 1–6 correspond to these age groups.
+
+```{r, results='hide'}
+# filter() keeps eligible rows. %in% checks membership in a list of codes.
+# Codes 66, 72, and 78 are Guam, Puerto Rico, and the U.S. Virgin Islands.
+brfss_analysis <- brfss_all |>
+  filter(
+    AGEG5YR %in% 1:6,
+    IMONTH %in% 1:12,
+    !STATE_FIPS %in% c(66, 72, 78)
+  ) |>
+  mutate(
+    # Recode yes/no as 1/0. All other responses become missing (NA).
+    # The mean of a 1/0 variable is the fraction with a value of 1.
+    PREGNANT_BINARY = case_when(
+      PREGNANT == 1 ~ 1,
+      PREGNANT == 2 ~ 0,
+      TRUE ~ NA_real_
+    ),
+
+    # Code 9 is missing for these controls. The income line also pools
+    # codes 5–7 into the common USD 50,000-and-up category.
+    EMPLOY = na_if(EMPLOY, 9),
+    INCOME = if_else(INCOME %in% 1:7, pmin(INCOME, 5), NA_real_),
+    EDUCA = na_if(EDUCA, 9),
+    INSURANCE = na_if(INSURANCE, 9),
+    RACE = na_if(RACE, 9),
+
+    # Collapse education codes 1–3 into one group below high school.
+    # Codes 4–6 identify high school, some college, and college graduates.
+    EDUCA = case_when(
+      EDUCA %in% 1:3 ~ 1,
+      EDUCA == 4 ~ 2,
+      EDUCA == 5 ~ 3,
+      EDUCA == 6 ~ 4,
+      TRUE ~ NA_real_
+    ),
+
+    # A factor tells lm() to treat each code as a category. Otherwise a
+    # numeric code would enter the model as a single continuous variable.
+    AGE_GROUP = factor(AGEG5YR),
+    RACE = factor(RACE),
+    EDUCA = factor(EDUCA),
+    INCOME = factor(INCOME),
+    EMPLOY = factor(EMPLOY),
+    INSURANCE = factor(INSURANCE),
+
+    # Keep numeric codes here. The model creates factors for the fixed effects.
+    YEAR = as.integer(YEAR),
+    STATE_FIPS = as.integer(STATE_FIPS)
+  )
+
+```
+
+## 4. Prepare the monthly state policy data
+
+The merge uses state FIPS, year, and month. First check that the policy dataset has one row per state-month.
+
+```{r, results='hide'}
+policy_panel <- policy_raw |>
+  mutate(
+    state_fips = as.integer(state_fips),
+    year = as.integer(year),
+    month = as.integer(month)
+  )
+
+# More than one policy row for a state-month could duplicate respondents
+# in the join. Count rows by the three matching columns and stop if needed.
+policy_duplicates <- policy_panel |>
+  count(state_fips, year, month) |>
+  filter(n > 1)
+
+policy_duplicates
+
+if (nrow(policy_duplicates) > 0) {
+  stop("The policy dataset has duplicate state-month rows.")
+}
+
+```
+
+The exposure is the legal level on the 15th of the interview month
+(`legal_level_mid`). Level 0 is the regression reference category.
+
+```{r, results='asis'}
+# factor() pairs the codes 0 through 4 with labels in the same order.
+# The first level is the default comparison group in the regressions.
+policy_labels <- c("No ban before viability", "18–22-week ban",
+                   "12–15-week ban", "About 6-week ban", "Total ban")
+if (!all(policy_panel$legal_level_mid %in% 0:4)) {
+  stop("Policy data contain missing or unknown legal levels.")
+}
+
+policy_panel <- policy_panel |>
+  mutate(policy_category = factor(legal_level_mid, levels = 0:4,
+                                  labels = policy_labels))
+
+knitr::kable(tibble(Level = 0:4, Policy = policy_labels))
+```
+
+## 5. Match respondents to state-month policy
+
+```{r, results='hide'}
+# left_join() keeps every survey row and attaches its state-month policy.
+# The names on the left of by are survey columns. Those on the right are
+# policy columns. Many respondents may share one policy record.
+analysis_did <- brfss_analysis |>
+  left_join(
+    select(policy_panel, state_fips, year, month, legal_level_mid, policy_category),
+    by = c("STATE_FIPS" = "state_fips", "INTERVIEW_YEAR" = "year", "IMONTH" = "month"),
+    relationship = "many-to-one"
+  )
+# Any missing match inside a covered year signals a problem with the join.
+# Interviews outside coverage have missing policy and are dropped below.
+unmatched <- sum(is.na(analysis_did$policy_category))
+if (any(is.na(analysis_did$policy_category) &
+        analysis_did$INTERVIEW_YEAR %in% policy_panel$year)) {
+  stop("Some in-range interviews could not be matched to a state-month.")
+}
+```
+
+The policy panel covers 2017–2025. The match excluded `r unmatched` interviews
+with no available state-month policy record.
+
+## 6. Create the complete-case modeling dataset
+
+The proposed model includes the five-level policy factor, individual covariates, state fixed effects, and survey-year fixed effects.
+
+```{r, results='hide'}
+# Use the same complete-case sample for both regressions and all pregnancy
+# charts. Keep the original survey-design requirements on this sample.
+model_data <- analysis_did |>
+  filter(
+    !is.na(PREGNANT_BINARY),
+    !is.na(policy_category),
+    !is.na(AGE_GROUP),
+    !is.na(RACE),
+    !is.na(EDUCA),
+    !is.na(INCOME),
+    !is.na(EMPLOY),
+    !is.na(INSURANCE),
+    !is.na(LLCPWT), LLCPWT > 0,
+    !is.na(STSTR),
+    !is.na(PSU)
+  ) |>
+  mutate(
+    STATE_FE = factor(STATE_FIPS),
+    YEAR_FE = factor(YEAR),
+
+    # These IDs are available for the commented-out survey-weighted model.
+    # interaction() combines codes, since a raw ID may repeat across waves.
+    STRATA_YEAR = interaction(YEAR, STATE_FIPS, STSTR, drop = TRUE),
+    PSU_YEAR = interaction(YEAR, STATE_FIPS, PSU, drop = TRUE)
+  )
+
+```
+
+## 7. Fit the primary linear probability model
+
+Because the outcome is binary, the linear probability model estimates differences in the probability of current pregnancy. Coefficients can be interpreted as percentage-point differences.
+
+```{r, results='hide'}
+# A formula puts the outcome before ~ and the explanatory variables after it.
+# STATE_FE and YEAR_FE are factors. They give states and waves separate
+# intercept adjustments so the policy coefficients account for those differences.
+primary_formula <- PREGNANT_BINARY ~
+    policy_category +
+    AGE_GROUP +
+    RACE +
+    EDUCA +
+    INCOME +
+    EMPLOY +
+    INSURANCE +
+    STATE_FE +
+    YEAR_FE
+
+model_lpm <- lm(primary_formula, data = model_data)
+
+# Cluster by state because observations within one state can have correlated
+# errors. vcovCL() estimates their variance and coeftest() uses it for inference.
+clustered_results <- coeftest(
+  model_lpm,
+  vcov. = vcovCL(
+    model_lpm,
+    cluster = model_data$STATE_FIPS,
+    type = "HC1"
+  )
+)
+
+clustered_results
+```
+
+Each coefficient compares a policy level with no ban before viability.
+Estimates are reported below in percentage points.
+
+<!--
+Survey-weighted sensitivity analysis disabled for this report.
+
+library(survey)
+
+options(survey.lonely.psu = "adjust")
+brfss_design <- svydesign(
+  ids = ~PSU_YEAR,
+  strata = ~STRATA_YEAR,
+  weights = ~LLCPWT,
+  data = model_data,
+  nest = TRUE
+)
+
+model_weighted <- svyglm(
+  PREGNANT_BINARY ~
+    policy_category +
+    AGE_GROUP +
+    RACE +
+    EDUCA +
+    INCOME +
+    EMPLOY +
+    INSURANCE +
+    STATE_FE +
+    YEAR_FE,
+  design = brfss_design,
+  family = gaussian()
+)
+
+summary(model_weighted)
+-->
+
+## 8. Optional robustness check: adjust for interview month
+
+Pregnancy prevalence may vary seasonally. This model adds calendar-month fixed effects to the primary model.
+
+```{r, results='hide'}
+# update() takes the primary formula and adds interview month as a category.
+# The dots stand for the outcome and terms already in that formula.
+month_formula <- update(primary_formula, . ~ . + factor(IMONTH))
+model_month_fe <- lm(month_formula, data = model_data)
+
+month_fe_results <- coeftest(
+  model_month_fe,
+  vcov. = vcovCL(
+    model_month_fe,
+    cluster = model_data$STATE_FIPS,
+    type = "HC1"
+  )
+)
+
+month_fe_results
+```
+
+## 9. Policy estimates
+
+```{r}
+# Each coefficient matrix includes the controls and fixed effects. Keep
+# only the four policy rows. Level 0 is represented by the reference group.
+policy_rows <- function(coefs, label) {
+  comparison_labels <- policy_labels[-1]
+  policy_terms <- paste0("policy_category", comparison_labels)
+  values <- coefs[policy_terms, , drop = FALSE]
+
+  # Multiply by 100 to convert proportions to percentage points.
+  # The estimate, standard error, and p-value are named columns in coeftest().
+  tibble(Model = label, Policy = comparison_labels,
+         Estimate = 100 * values[, "Estimate"],
+         SE = 100 * values[, "Std. Error"],
+         `p-value` = format.pval(values[, "Pr(>|t|)"], digits = 3, eps = 0.001))
+}
+
+policy_results <- bind_rows(
+  policy_rows(clustered_results, "Primary"),
+  policy_rows(month_fe_results, "Interview month FE")
+)
+knitr::kable(policy_results, digits = 2, row.names = FALSE,
+             col.names = c("Model", "Policy", "Estimate (pp)", "SE (pp)", "p-value"))
+```
+
+The primary and interview-month models use state-clustered standard errors.
+Both models include state and survey-wave fixed effects. The analytic
+sample contains `r format(nrow(model_data), big.mark = ",")` complete cases.
+Income brackets at USD 50,000 and above are pooled across waves to match the
+earlier BRFSS coding.
+
+## 10. Pregnancy prevalence
+
+```{r plot-setup, include=FALSE}
+# Use the same year ticks, colors, and formatting across the figures.
+# setNames() ties each color to a policy label so colors keep their meaning
+# even when some levels do not occur in a particular plot.
+waves <- sort(unique(model_data$YEAR))
+policy_colors <- setNames(c("#215A8A", "#008068", "#8E599F", "#AD5200", "#A42036"),
+                          policy_labels)
+report_theme <- theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", legend.title = element_blank(),
+        plot.title = element_text(face = "bold"), plot.caption = element_text(hjust = 0),
+        panel.grid.minor = element_blank(), strip.text = element_text(face = "bold"),
+        panel.spacing = grid::unit(0.8, "lines"))
+policy_scale <- scale_color_manual(values = policy_colors, drop = FALSE,
+                                   guide = guide_legend(nrow = 2, byrow = TRUE))
+prevalence_scale <- scale_y_continuous(labels = scales::label_percent(accuracy = 0.1))
+wave_scale <- scale_x_continuous(breaks = waves)
+
+# Call group_by() before using this helper. summarize() then returns one
+# row per group. The mean of the binary outcome gives the pregnancy share.
+# The simple binomial interval is the share +/- 1.96 standard errors.
+# pmax() and pmin() keep both endpoints in the possible range of 0 to 1.
+summarize_prevalence <- function(grouped_data) {
+  grouped_data |>
+    summarize(n = n(), prevalence = mean(PREGNANT_BINARY), .groups = "drop") |>
+    mutate(se = sqrt(prevalence * (1 - prevalence) / n),
+           lower = pmax(0, prevalence - 1.96 * se),
+           upper = pmin(1, prevalence + 1.96 * se))
+}
+
+# All three trend tables call the grouping column plot_group so this
+# function can use the same plotting code. Connect a group only if it
+# appears in at least two waves. Its point still shows if it appears once.
+trend_plot <- function(data, title, subtitle, marker, caption, intervals = TRUE) {
+  line_data <- data |> group_by(plot_group) |> filter(n() > 1)
+  plot <- ggplot(data, aes(YEAR, prevalence, color = plot_group, group = plot_group)) +
+    geom_vline(xintercept = marker, linetype = "dashed", color = "grey45") +
+    geom_line(data = line_data, linewidth = 0.8) +
+    geom_point(size = 2.2) +
+    wave_scale + prevalence_scale + report_theme +
+    labs(title = title, subtitle = subtitle, x = "Survey wave",
+         y = "Currently pregnant", caption = caption)
+  if (intervals) {
+    plot <- plot + geom_errorbar(aes(ymin = lower, ymax = upper), width = 0.14)
+  }
+  plot
+}
+```
+
+```{r exposure-trend}
+# Compare people by the policy in their own state and interview month.
+exposure_trend <- model_data |>
+  group_by(YEAR, plot_group = policy_category) |>
+  summarize_prevalence()
+trend_plot(
+  exposure_trend,
+  "Current pregnancy by abortion policy", "Legal level in the state and month of interview",
+  2022, "Dashed line marks the 2022 wave. Bars show approximate 95% binomial intervals."
+) + policy_scale
+```
+
+\clearpage
+
+```{r historical-trend}
+# Give each state one fixed group based on its highest legal level through
+# 2021. Keep that group for the whole chart, even if its policy later changed.
+pre2022_groups <- policy_panel |>
+  filter(year <= 2021) |>
+  group_by(state_fips) |>
+  summarize(pre2022_group = factor(max(legal_level_mid), levels = 0:4,
+                                    labels = policy_labels), .groups = "drop")
+historical_trend <- model_data |>
+  left_join(pre2022_groups, by = c("STATE_FIPS" = "state_fips")) |>
+  group_by(YEAR, plot_group = pre2022_group) |>
+  summarize_prevalence()
+trend_plot(
+  historical_trend,
+  "Current pregnancy by pre-2022 policy group",
+  "States grouped by their most restrictive monthly level during 2017–2021",
+  2021 + 8/12, "Dashed line marks September 2021 (Texas SB 8).", intervals = FALSE
+) + policy_scale
+```
+
+The pre-2022 comparison is descriptive. Only two survey waves precede 2022,
+and the fixed groups describe policy histories through 2021.
+
+\clearpage
+
+```{r stability-trend}
+# A state changed policy if its monthly records contain multiple levels.
+# Attach the resulting state label to everyone interviewed in that state.
+state_policy_status <- policy_panel |>
+  group_by(state_fips) |>
+  summarize(policy_status = if_else(n_distinct(legal_level_mid) > 1,
+                                    "Changed policy", "Unchanged policy"),
+            .groups = "drop")
+stability_trend <- model_data |>
+  left_join(state_policy_status, by = c("STATE_FIPS" = "state_fips")) |>
+  group_by(YEAR, plot_group = policy_status) |>
+  summarize_prevalence()
+trend_plot(
+  stability_trend,
+  "Current pregnancy by policy stability",
+  "States grouped by whether their legal level changed during 2017–2025",
+  2022, "Dashed line marks the 2022 wave. Bars show approximate 95% binomial intervals."
+)
+```
+
+The prevalence charts use unweighted complete cases. The displayed binomial
+intervals do not account for state clustering or the BRFSS survey design.
+
+## 11. State trajectories
+
+```{r state-setup, include=FALSE}
+# Match FIPS codes to readable state names for the small panels.
+state_names <- distinct(policy_panel, state_fips, state_name)
+states <- sort(state_names$state_name)
+
+# Take the sorted state names nine at a time. Dividing positions by nine
+# and rounding up gives page 1 for positions 1–9, page 2 for 10–18, etc.
+page_number <- ceiling(seq_along(states) / 9)
+state_pages <- split(states, page_number)
+responses_by_state <- model_data |>
+  left_join(state_names, by = c("STATE_FIPS" = "state_fips"))
+
+# Colored points split each state and wave by interview policy. Gray lines
+# use the overall state-wave average, pooling respondents across policies.
+pregnancy_trajectory <- responses_by_state |>
+  group_by(YEAR, state_name, policy_category) |>
+  summarize_prevalence()
+state_wave <- responses_by_state |>
+  group_by(YEAR, state_name) |>
+  summarize_prevalence()
+
+# Use the same vertical scale on all the state pregnancy pages.
+state_pct_limit <- max(pregnancy_trajectory$prevalence)
+```
+
+```{r state-policies, results='asis', fig.height=6.55}
+# Each loop builds one page of small charts. cat() inserts the PDF page
+# break, and print() explicitly draws the ggplot from inside the loop.
+for (page in seq_along(state_pages)) {
+  page_states <- state_pages[[page]]
+  cat("\n\\clearpage\n\n")
+  print(
+    policy_panel |>
+      filter(state_name %in% page_states) |>
+      ggplot(aes(ym, legal_level_mid)) +
+      # A step changes level at the recorded month without sloping between codes.
+      geom_step(linewidth = 0.55, color = "#215A8A") +
+      geom_vline(xintercept = as.Date("2022-06-24"), linetype = "dashed", color = "grey45") +
+      facet_wrap(~state_name, ncol = 3) +
+      scale_x_date(date_breaks = "3 years", date_labels = "%Y") +
+      scale_y_continuous(breaks = 0:4, limits = c(0, 4)) +
+      report_theme +
+      labs(title = sprintf("State abortion policy trajectories (%s of %s)", page, length(state_pages)),
+           subtitle = "Legal level on the 15th of each month",
+           x = "Calendar year", y = "Legal level",
+           caption = paste("0 = No ban before viability, 1 = 18–22 weeks, 2 = 12–15 weeks,",
+                           "3 = about 6 weeks, 4 = total ban.\nDashed line marks June 24, 2022 (Dobbs)."))
+  )
+  cat("\n\n")
+}
+```
+
+```{r state-pregnancy, results='asis', fig.height=6.55}
+# Each loop builds one page of small charts. cat() inserts the PDF page
+# break, and print() explicitly draws the ggplot from inside the loop.
+for (page in seq_along(state_pages)) {
+  page_states <- state_pages[[page]]
+  cat("\n\\clearpage\n\n")
+  print(
+    pregnancy_trajectory |>
+      filter(state_name %in% page_states) |>
+      ggplot(aes(YEAR, prevalence)) +
+      geom_vline(xintercept = 2022, linetype = "dashed", color = "grey45") +
+      geom_line(data = filter(state_wave, state_name %in% page_states),
+                color = "grey55", linewidth = 0.55) +
+      geom_point(aes(color = policy_category), size = 1.8) +
+      facet_wrap(~state_name, ncol = 3) +
+      scale_x_continuous(breaks = waves, labels = function(x) substr(x, 3, 4)) +
+      scale_y_continuous(limits = c(0, state_pct_limit), labels = scales::label_percent()) +
+      policy_scale + report_theme +
+      labs(title = sprintf("Current pregnancy by state (%s of %s)", page, length(state_pages)),
+           subtitle = "Gray lines show overall state-wave prevalence",
+           x = "Survey wave (two-digit year)", y = "Currently pregnant",
+           caption = "Points show prevalence by policy level at interview. Dashed line marks the 2022 wave.")
+  )
+  cat("\n\n")
+}
+```
+
+## 12. Interpretation and limitations
+
+The BRFSS outcome measures current pregnancy. Pregnancy intention is a
+different outcome and is unavailable in this analysis. The estimates are
+conditional associations from an observational design. State and survey-wave
+fixed effects account for persistent state differences and common wave
+differences. Time-varying state factors can still confound the estimates.
+The survey waves are unevenly spaced, and the 15th-of-month policy coding can
+miss changes within the interview month.
