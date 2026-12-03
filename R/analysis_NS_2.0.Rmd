@@ -329,6 +329,56 @@ american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial, 9=don't
 know)
 
 ```{r}
+vars <- c("pregnant", "binary_exposure", "state", "year", "exposure_month")
+dat <- survey_with_policy[complete.cases(survey_with_policy[vars]), ]
+
+dat$state           <- factor(dat$state)
+dat$year            <- factor(dat$year)
+dat$exposure_month  <- factor(dat$exposure_month)
+dat$binary_exposure <- factor(dat$binary_exposure)
+
+m0 <- lm(pregnant ~ state + year + exposure_month, data = dat)
+m1 <- update(m0, . ~ . + binary_exposure)
+
+#1 if exposure adds an estimable coefficient after those fixed effects; 0 means coefficients can't be separately estimated
+m1$rank - m0$rank
+
+table(dat$binary_exposure, dat$pregnant)
+#summary(m1)$coefficients
+```
+Since the rank difference is 1, the coefficient for the binary exposure is estimable 
+and the linear probability model without covariates is well-saturated.
+
+```{r}
+covars <- c(
+  "state", "year", "exposure_month",
+  "ageg5yr", "educa", "race", "income", "insurance"
+)
+
+needed <- c("pregnant", "binary_exposure", covars)
+
+dat2 <- survey_with_policy[
+  complete.cases(survey_with_policy[needed]),
+]
+
+factor_vars <- c("binary_exposure", covars)
+dat2[factor_vars] <- lapply(dat2[factor_vars], factor)
+
+m0 <- lm(
+  reformulate(covars, response = "pregnant"),
+  data = dat2
+)
+
+m1 <- lm(
+  reformulate(c("binary_exposure", covars), response = "pregnant"),
+  data = dat2
+)
+
+m1$rank - m0$rank
+```
+Similarly, since the rank difference is 1, the coefficient for the binary exposure adjusted for the covariates is estimable and thus the linear probability model is well-saturated.
+
+```{r}
 library(sandwich)
 library(lmtest)
 

@@ -488,7 +488,6 @@ clustered_res_2 <- coeftest(
 ```
 
 
-
 ```{r}
 policy_labels <- c(
   "1" = "Second-trimester ban",
