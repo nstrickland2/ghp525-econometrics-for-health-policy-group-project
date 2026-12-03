@@ -1,0 +1,423 @@
+---
+title: "Preliminary Analysis 2.0"
+author: Nyah Strickland
+format:
+  pdf:
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{
+          commandchars=\\\{\}, breaklines, breaknonspaceingroup, breakanywhere
+        }
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+# 1. Load Data
+
+```{r}
+library(readr)
+library(tidyverse)
+library(janitor)
+state_month_exposure <- read.csv("../abortion_exposure_state_month_2017_2025.csv")
+dat <- read.csv("../data/analytic_data.csv")
+str(state_month_exposure)
+```
+
+# Data Wrangling
+
+## Create 10-Month Lag Exposure
+
+```{r}
+years_to_keep <- c(2017, 2019, 2022, 2024, 2025)
+
+# not currently pregnant is coded as 2 so code as 0
+survey_dat <- dat |> 
+  rename_with(tolower) |> 
+  filter(
+  pregnant == 1 | pregnant == 2) |>
+  mutate(pregnant = ifelse(pregnant == 2, 0, 1)) |>
+  rename(
+    month = imonth,
+    year = iyear,
+    day = iday) |>
+  mutate(
+         state = trimws(as.character(state)),
+         month = as.integer(month),
+         year  = as.integer(year)) |>
+  filter(year %in% years_to_keep) |> # 351,297 women
+  select(state, year, month, day, pregnant, ageg5yr, race, educa, income, insurance)
+
+policy_panel <- state_month_exposure |> 
+  rename_with(tolower) |> 
+  rename(state = state_name) |>
+  mutate(
+    state = trimws(as.character(state)),
+    month = as.integer(month),
+    year  = as.integer(year)
+  ) |>
+  select(state, month, year, legal_level_mid)
+
+sapply(survey_dat, function(x){unique(x)})
+sapply(policy_panel, function(x){unique(x)})
+
+```
+
+Merge data and create 10-month lag exposure
+
+```{r}
+# Confirm there is only one policy value per state and month.
+if (anyDuplicated(policy_panel[c("state", "year", "month")])) {
+  stop("policy_panel has duplicate state-year-month rows.")
+}
+
+survey_with_policy <- survey_dat |>
+  mutate(
+    interview_date = make_date(year, month, day),
+    exposure_date = if_else(
+      year == 2017, # 2017 survey uses 2017 exposure while the other survey waves uses a 10-month prior exposure 
+      interview_date,
+      interview_date %m-% months(10)
+    ),
+    exposure_year = year(exposure_date),
+    exposure_month = month(exposure_date)
+  ) |>
+  left_join(
+    policy_panel |>
+      select(state, year, month, legal_level_mid) |>
+      rename(
+        exposure_year = year,
+        exposure_month = month
+      ),
+    by = c("state", "exposure_year", "exposure_month")
+  ) |>
+  mutate(
+    binary_exposure = case_when(
+      is.na(legal_level_mid) ~ NA_integer_,
+      legal_level_mid %in% c(0,1) ~ 0L,
+      TRUE ~ 1L
+    )
+  )
+  
+write.csv(survey_with_policy, "../data/survey_with_policy.csv")
+```
+
+# Parallel Trend Assumption
+
+```{r}
+library(dplyr)
+
+ban_labels <- c(
+  "0" = "No pre-viability ban",
+  "1" = "Second-trimester ban",
+  "2" = "12-15 wk ban",
+  "3" = "~6 week ban",
+  "4" = "Total ban"
+)
+
+# Choose the comparison months
+pre_year  <- 2021
+pre_month <- 12
+
+post_year  <- 2022
+post_month <- 12
+
+# Confirm one row per state per month
+if (anyDuplicated(policy_panel[c("state", "year", "month")])) {
+  stop("policy_panel has duplicate state-year-month rows.")
+}
+
+pre_policy <- policy_panel |>
+  filter(year == pre_year, month == pre_month) |>
+  transmute(
+    state,
+    from_code = as.character(legal_level_mid)
+  )
+
+post_policy <- policy_panel |>
+  filter(year == post_year, month == post_month) |>
+  transmute(
+    state,
+    to_code = as.character(legal_level_mid)
+  )
+
+state_transitions <- full_join(pre_policy, post_policy, by = "state") |>
+  mutate(
+    from_policy = unname(ban_labels[from_code]),
+    to_policy   = unname(ban_labels[to_code]),
+    change = case_when(
+      is.na(from_code) | is.na(to_code) ~ "Missing policy data",
+      from_code == to_code ~ "Same",
+      TRUE ~ "Changed"
+    )
+  )
+
+# Table of each transition, with state names
+transition_table <- state_transitions |>
+  group_by(change, from_policy, to_policy) |>
+  summarise(
+    n_states = n(),
+    states = paste(sort(state), collapse = ", "),
+    .groups = "drop"
+  ) |>
+  arrange(change, from_policy, to_policy)
+
+# total count of states that either kept the same policy before/after 2022 or changed and mentions change from level X to level Y
+transition_table
+```
+
+```{r}
+ban_labels <- c(
+  "0" = "No pre-viability ban",
+  "1" = "Second-trimester ban",
+  "2" = "12-15 wk ban",
+  "3" = "~6 week ban",
+  "4" = "Total ban"
+)
+
+# Choose the policy snapshots that define each state's transition
+pre_policy <- policy_panel |>
+  filter(year == 2021, month == 12) |>
+  transmute(
+    state,
+    from_code = as.character(legal_level_mid)
+  )
+
+post_policy <- policy_panel |>
+  filter(year == 2022, month == 12) |>
+  transmute(
+    state,
+    to_code = as.character(legal_level_mid)
+  )
+
+# One transition row per state
+state_transitions <- full_join(pre_policy, post_policy, by = "state") |>
+  mutate(
+    from_policy = unname(ban_labels[from_code]),
+    to_policy   = unname(ban_labels[to_code]),
+    transition = if_else(
+      !is.na(from_policy) & !is.na(to_policy),
+      paste(from_policy, "\u2192", to_policy),
+      "Missing policy data"
+    )
+  )
+
+# Add each state's transition to every respondent in that state
+survey_with_transition <- survey_with_policy |>
+  left_join(state_transitions, by = "state") |>
+  mutate(
+    period = if_else(year < 2022, "Before 2022", "2022 onward"),
+    policy_group = if_else(
+      year < 2022,
+      from_policy,
+      to_policy
+    )
+  )
+
+state_prevalence <- survey_with_transition |>
+  group_by(state, period, from_policy, to_policy, transition, policy_group) |>
+  summarise(
+    prevalence = if (all(is.na(pregnant))) {
+      NA_real_
+    } else {
+      mean(pregnant, na.rm = TRUE)
+    },
+    .groups = "drop"
+  )
+
+prevalence_by_transition <- state_prevalence |>
+  group_by(period, from_policy, to_policy, transition, policy_group) |>
+  summarise(
+    mean_prevalence = if (all(is.na(prevalence))) {
+      NA_real_
+    } else {
+      mean(prevalence, na.rm = TRUE)
+    },
+    n_states = sum(!is.na(prevalence)),
+    .groups = "drop"
+  )
+
+prevalence_by_transition
+```
+
+```{r}
+years_to_plot <- c(2017, 2019, 2022, 2024, 2025)
+
+# First calculate prevalence within each state, wave, and transition
+state_wave_transition <- survey_with_transition |>
+  filter(
+    year %in% years_to_plot,
+    !is.na(pregnant),
+    !is.na(from_policy),
+    !is.na(to_policy)
+  ) |>
+  mutate(
+    transition = paste(from_policy, "\u2192", to_policy)
+  ) |>
+  group_by(state, year, from_policy, to_policy, transition) |>
+  summarise(
+    prevalence = mean(pregnant),
+    .groups = "drop"
+  )
+
+# Then take the unweighted mean of state-level prevalences
+plot_data <- state_wave_transition |>
+  group_by(year, from_policy, to_policy, transition) |>
+  summarise(
+    mean_prevalence = mean(prevalence, na.rm = TRUE),
+    n_states = n_distinct(state[!is.na(prevalence)]),
+    .groups = "drop"
+  )
+
+p_transition <- ggplot(
+  plot_data,
+  aes(
+    x = year,
+    y = mean_prevalence,
+    color = transition,
+    group = transition
+  )
+) +
+  geom_line(linewidth = 1, na.rm = TRUE) +
+  geom_point(size = 2, na.rm = TRUE) +
+  scale_x_continuous(breaks = years_to_plot) +
+  scale_y_continuous(
+    limits = c(0, 0.06),
+    breaks = seq(0, 0.06, by = 0.01),
+    labels = scales::label_percent(accuracy = 0.1),
+    expand = expansion(mult = c(0, 0.02))
+  ) +
+  labs(
+    x = "Survey wave",
+    y = "Pregnancy prevalence",
+    color = "Policy transition",
+    title = "Pregnancy Prevalence by State Policy Transition",
+    caption = paste(
+      "Each point is the unweighted mean of state-level prevalence.",
+      "Policy transitions compare December 2021 with December 2022."
+    )
+  ) +
+  theme_minimal()
+
+p_transition
+```
+
+# linear probability model with state and year fixed effects
+
+$$
+Y_{ist} = \beta_1 \cdot \mathrm{BanSecondTri}_{st} + 
+\beta_2 \cdot \mathrm{Ban15}_{st} + 
+\beta_3 \cdot \mathrm{Ban6}_{st} + 
+\beta_4 \cdot \mathrm{BanTotal}_{st} +
+X_{ist} \cdot \gamma + \alpha_s + \lambda_t + \varepsilon_{ist}
+$$ We control for state and survey year fixed effects in addition to the
+following covariates.
+
+`education` = educational attainment (1=no high school; 2=high school, 3
+= some college, 4 = college, 5 = graduate, 9 = don't know)
+
+`household income` = income categories (1=less than 15k, 2=15k to 25k,
+3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or
+more, 9=don't know)
+
+`insurance` = Respondents aged 18-64 who have any form of health
+insurance (1=yes, 2=no, 9=don't know)
+
+`race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native
+american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial, 9=don't
+know)
+
+```{r}
+library(sandwich)
+library(lmtest)
+
+mod_wo_cov <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
+                   as.factor(year) + as.factor(exposure_month), 
+                 survey_with_policy)
+
+clustered_res_1 <- coeftest(
+  mod_wo_cov,
+  vcov. = vcovCL(
+    mod_wo_cov,
+    cluster = survey_with_policy$state,
+    type = "HC1"
+  )
+)
+
+mod_w_cov <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
+                  as.factor(year) + as.factor(exposure_month) + 
+                  as.factor(ageg5yr) + as.factor(race) + 
+                  as.factor(educa) + as.factor(income) + 
+                  as.factor(insurance), 
+                survey_with_policy)
+
+clustered_res_2 <- coeftest(
+  mod_w_cov,
+  vcov. = vcovCL(
+    mod_w_cov,
+    cluster = survey_with_policy$state,
+    type = "HC1"
+  )
+)
+
+```
+
+```{r}
+policy_labels <- c(
+  "1" = "Restrictive ban"
+)
+
+policy_rows <- function(coefs, model_label, term_prefix) {
+  coefs <- as.matrix(coefs)
+
+  # Find the p-value column (for example, Pr(>|t|) or Pr(>|z|))
+  p_col <- grep("^Pr\\(", colnames(coefs), value = TRUE)
+
+  if (length(p_col) != 1) {
+    stop("Could not uniquely identify the p-value column.")
+  }
+
+  codes <- names(policy_labels)
+  terms <- paste0(term_prefix, codes)
+
+  missing_terms <- setdiff(terms, rownames(coefs))
+  if (length(missing_terms) > 0) {
+    stop(
+      "Could not find coefficient(s): ",
+      paste(missing_terms, collapse = ", ")
+    )
+  }
+
+  p_values <- as.numeric(coefs[terms, p_col])
+
+  tibble(
+    Model = model_label,
+    Policy = unname(policy_labels[codes]),
+    Estimate = 100 * as.numeric(coefs[terms, "Estimate"]),
+    SE = 100 * as.numeric(coefs[terms, "Std. Error"]),
+    `p-value` = format.pval(p_values, digits = 3, eps = 0.001)
+  )
+}
+
+
+policy_results <- bind_rows(
+  policy_rows(
+    clustered_res_1,
+    "State, year, and month controls with no covariate adjustments",
+    "as.factor(binary_exposure)"
+  ),
+  policy_rows(
+    clustered_res_2,
+    "State, year, and month controls with covariate adjustments",
+    "as.factor(binary_exposure)"
+  )
+)
+
+knitr::kable(
+  policy_results,
+  digits = 2,
+  row.names = FALSE,
+  col.names = c("Model", "Policy", "Estimate (pp)", "SE (pp)", "p-value")
+)
+```

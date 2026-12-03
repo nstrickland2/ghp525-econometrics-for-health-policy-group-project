@@ -5,15 +5,17 @@ editor:
   markdown: 
     wrap: 72
 ---
-
+# Load data
 ```{r}
 library(readr)
 library(tidyverse)
+library(janitor)
 state_month_exposure <- read.csv("../abortion_exposure_state_month_2017_2025.csv")
 dat <- read.csv("analytic_data.csv")
 str(state_month_exposure)
 ```
 
+# Merge data
 ```{r}
 # merge data
 years_to_keep <- c(2017, 2019, 2022, 2024, 2025)
@@ -84,6 +86,7 @@ table(analytic_sample$pregnant)
 pregnant outcome: 6 = Age 45 to 49 (menopause starts around this age
 range) Pregnancy Status `1` = "Yes", `2` = "No", `7` = "Don't know", `9`
 = "Refused"
+
 
 ```{r}
 years_to_plot <- c(2017, 2019, 2022, 2024, 2025)
@@ -162,7 +165,7 @@ plot_data |>
   arrange(year)
 ```
 
-## Pregnancy Prevalence Plot
+# Pregnancy Prevalence Plot
 ```{r}
 years_to_plot <- c(2017, 2019, 2022, 2024, 2025)
 
@@ -235,7 +238,7 @@ p_1 <- ggplot(
     x = "Survey wave",
     y = "Pregnancy prevalence",
     color = "Ban group",
-    title = "U.S. Pregnancy Prevalence by Ban Level",
+    title = "U.S. Current Pregnancy Prevalence by Ban Level",
     caption = paste(
       "Each point is the unweighted mean of state-level prevalence",
       "among respondents interviewed during months with that policy level."
@@ -248,14 +251,14 @@ p_1
 ggsave(
   filename = "pregnancy_trends.png",
   plot = p_1,
-  width = 8,
+  width = 10,
   height = 5,
   units = "in",
   dpi = 300
 )
 ```
 
-# state level pregnancies
+# State Level Pregnancies
 ```{r}
 # Add readable policy labels to the state-level data
 state_plot_data <- state_year_level_prevalence |>
@@ -293,7 +296,7 @@ state_plot <- ggplot(
     x = "Year",
     y = "Pregnancy prevalence",
     color = "Ban level",
-    title = "Pregnancy Prevalence by State and Monthly Ban Level"
+    title = "Current Pregnancy Prevalence by State and Monthly Ban Level"
   ) +
   theme_minimal(base_size = 9) +
   theme(
@@ -317,45 +320,149 @@ analytic_sample |> filter(state == "Arizona", year >=2022 & year <=2025) |> grou
   
 ))
 ```
+```{r}
+analytic_sample |>
+  janitor::tabyl(state, year, month) |>
+  janitor::adorn_percentages("col") |>
+  janitor::adorn_pct_formatting(digits = 1)
+```
 
 
+```{r}
+# Plot monthly prevalence by state
+# One prevalence estimate per state-month
+state_month_prevalence <- analytic_sample |>
+  filter(!is.na(pregnant)) |>
+  group_by(state, year, month) |>
+  summarise(
+    n = n(),
+    prevalence = mean(pregnant == 1),
+    legal_level_mid = dplyr::first(as.character(legal_level_mid)),
+    .groups = "drop"
+  ) |>
+  mutate(
+    date = as.Date(sprintf("%04d-%02d-01", year, month)),
+    month_index = year * 12 + month,
+    legal_level_mid = factor(
+      legal_level_mid,
+      levels = names(ban_labels),
+      labels = unname(ban_labels)
+    )
+  )
 
+# Check that there is only one estimate per state-month
+duplicate_months <- state_month_prevalence |>
+  count(state, year, month) |>
+  filter(n > 1)
+
+if (nrow(duplicate_months) > 0) {
+  print(duplicate_months)
+  stop("There is more than one prevalence estimate for a state-month.")
+}
+
+# Create one colored line segment between consecutive months
+state_month_segments <- state_month_prevalence |>
+  arrange(state, date) |>
+  group_by(state) |>
+  mutate(
+    next_date = lead(date),
+    next_prevalence = lead(prevalence)
+  ) |>
+  filter(!is.na(next_date)) |>
+  ungroup()
+
+
+state_monthly_plot <- ggplot() +
+  geom_vline(
+    xintercept = as.Date("2022-01-01"),
+    linetype = "dashed",
+    color = "grey45"
+  ) +
+  geom_segment(
+    data = state_month_segments,
+    aes(
+      x = date,
+      y = prevalence,
+      xend = next_date,
+      yend = next_prevalence,
+      color = legal_level_mid
+    ),
+    linewidth = 0.7
+  ) +
+  facet_wrap(~ state, ncol = 6) +
+  scale_color_manual(
+    values = ban_colors,
+    breaks = names(ban_colors),
+    drop = FALSE
+  ) +
+  scale_x_date(
+    date_breaks = "1 year",
+    date_labels = "%Y"
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 1, by = 0.15),
+    labels = scales::label_percent(accuracy = 1)
+  ) +
+  coord_cartesian(ylim = c(0, 1)) +
+  labs(
+    x = "Survey Month",
+    y = "Pregnancy prevalence",
+    color = "Ban level",
+    title = "Monthly Current Pregnancy Prevalence by State and Ban Level"
+  ) +
+  theme_minimal(base_size = 9) +
+  theme(
+    legend.position = "bottom",
+    strip.text = element_text(face = "bold"),
+    axis.text.y = element_text(size = 6)
+  )
+
+state_monthly_plot
+
+ggsave(
+  filename = "state_monthly_trends.png",
+  plot = state_monthly_plot,
+  width = 15,
+  height = 12,
+  units = "in",
+  dpi = 300
+)
+```
+
+
+```{r}
+state_month_prevalence |> filter(state == "Idaho") |> arrange(desc(prevalence))
+state_month_prevalence |> filter(state == "Maryland") |> arrange(desc(prevalence))
+
+analytic_sample |> filter(state == "Maryland", pregnant == 1, year == 2022, month == 1)
+```
+
+# linear probability model with state and year fixed effects
 $$
-Y_{ist} = \beta_1 \cdot \mathrm{Ban15}_{st} + \beta_2
-\cdot \mathrm{Ban6}_{st} + \beta_3 \cdot \mathrm{BanTotal}_{st} +
+Y_{ist} = \beta_1 \cdot \mathrm{BanSecondTri}_{st} + 
+\beta_2 \cdot \mathrm{Ban15}_{st} + 
+\beta_3 \cdot \mathrm{Ban6}_{st} + 
+\beta_4 \cdot \mathrm{BanTotal}_{st} +
 X_{ist} \cdot \gamma + \alpha_s + \lambda_t + \varepsilon_{ist}
 $$
 We control for state and survey year fixed effects in addition to the following covariates.
 
-covariates to adjust for: age (five-year groups) race and ethnicity
-educational attainment household income category employment status
-health insurance coverage
-
-`pregnant` = current pregnancy status (1=yes, 2=no) 
-
 `education` = educational attainment (1=no high school;
 2=high school, 3 = some college, 4 = college, 5 = graduate, 9 = don't know)  
-
-`employment status` = employment
-status (1 = employed for wages, 2 = self-employed, 3 = out of work for 1
-year or more, 4 = out of work for less than 1 year, 5 = homemaker, 6 =
-student, 7 = retired, 8 = unable to work, 9 = refused)
 
 `household income` = income categories (1=less than 15k, 2=15k to 25k,
 3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or
 more, 9=don't know)
 
 `insurance` = Respondents aged 18-64 who have any form of health
-insurance (1=yes, 2=no, 9=don't know) - consider finding a database that
-focuses on Medicaid access at the state level and use this as a
-confounder to address omitted variable bias at the state level
+insurance (1=yes, 2=no, 9=don't know)
 
 `race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native
 american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial, 9=don't know)
 ```{r}
 library(sandwich)
 library(lmtest)
-mod <- lm(pregnant ~ as.factor(legal_level_mid) + as.factor(state) + as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(employ) + as.factor(insurance) + as.factor(year), analytic_sample)
+mod <- lm(pregnant ~ as.factor(legal_level_mid) + as.factor(state) + as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(insurance) + as.factor(year), analytic_sample)
 
 clustered_res_1 <- coeftest(
   mod,
@@ -366,8 +473,8 @@ clustered_res_1 <- coeftest(
   )
 )
 
-clustered_res_1
-mod_with_month <-  lm(pregnant ~ as.factor(legal_level_mid) + as.factor(state) + as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(employ) + as.factor(insurance) + as.factor(year) + as.factor(month), analytic_sample)
+
+mod_with_month <-  lm(pregnant ~ as.factor(legal_level_mid) + as.factor(state) + as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(insurance) + as.factor(year) + as.factor(month), analytic_sample)
 
 clustered_res_2 <- coeftest(
   mod_with_month,
@@ -378,23 +485,10 @@ clustered_res_2 <- coeftest(
   )
 )
 
-clustered_res_2
 ```
 
 
 
-# linear probability model with state and year fixed effects
-```{r}
-library(fixest)
-
-lin_prob_mod <- feols(
-  pregnant ~ i(legal_level_mid, ref = "0") +
-    as.factor(ageg5yr) + as.factor(race) + as.factor(educa) + as.factor(income) + as.factor(employ) + as.factor(insurance) |
-    as.factor(state) + as.factor(year),
-  data = analytic_sample,
-  vcov = ~state
-)
-```
 ```{r}
 policy_labels <- c(
   "1" = "Second-trimester ban",
@@ -447,11 +541,6 @@ policy_results <- bind_rows(
     clustered_res_2,
     "State, year, and month controls",
     "as.factor(legal_level_mid)"
-  ),
-  policy_rows(
-    fixest_results,
-    "State and year fixed effects",
-    "legal_level_mid::"
   )
 )
 
