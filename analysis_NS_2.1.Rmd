@@ -1,0 +1,516 @@
+---
+title: "Preliminary Analysis 2.0"
+author: Nyah Strickland
+format:
+  pdf:
+    include-in-header:
+      text: |
+        \usepackage{fvextra}
+        \DefineVerbatimEnvironment{Highlighting}{Verbatim}{
+          commandchars=\\\{\}, breaklines, breaknonspaceingroup, breakanywhere
+        }
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+# 1. Load Data
+
+```{r}
+library(readr)
+library(tidyverse)
+library(janitor)
+state_month_exposure <- read.csv("abortion_exposure_state_month_2017_2025.csv")
+dat <- read.csv("data/analytic_data.csv")
+str(state_month_exposure)
+```
+
+# Data Wrangling
+
+## Create 10-Month Lag Exposure
+
+```{r}
+years_to_keep <- c(2017, 2019, 2022, 2024, 2025)
+
+# not currently pregnant is coded as 2 so code as 0
+survey_dat <- dat |> 
+  rename_with(tolower) |> 
+  filter(
+  pregnant == 1 | pregnant == 2) |>
+  mutate(pregnant = ifelse(pregnant == 2, 0, 1)) |>
+  rename(
+    month = imonth,
+    year = iyear,
+    day = iday) |>
+  mutate(
+         state = trimws(as.character(state)),
+         month = as.integer(month),
+         year  = as.integer(year)) |>
+  filter(year %in% years_to_keep) |> # 351,297 women
+  select(state, year, month, day, pregnant, ageg5yr, race, educa, income, insurance)
+
+policy_panel <- state_month_exposure |> 
+  rename_with(tolower) |> 
+  rename(state = state_name) |>
+  mutate(
+    state = trimws(as.character(state)),
+    month = as.integer(month),
+    year  = as.integer(year)
+  ) |>
+  select(state, month, year, legal_level_mid)
+
+sapply(survey_dat, function(x){unique(x)})
+sapply(policy_panel, function(x){unique(x)})
+
+```
+
+Merge data and create 7-month lag exposure
+
+```{r}
+# Confirm there is only one policy value per state and month.
+if (anyDuplicated(policy_panel[c("state", "year", "month")])) {
+  stop("policy_panel has duplicate state-year-month rows.")
+}
+
+survey_with_policy <- survey_dat |>
+  mutate(
+    interview_date = make_date(year, month, day),
+    exposure_date = if_else(
+      year == 2017, # 2017 survey uses 2017 exposure while the other survey waves uses a 7-month prior exposure 
+      interview_date,
+      interview_date %m-% months(7)
+    ),
+    exposure_year = year(exposure_date),
+    exposure_month = month(exposure_date)
+  ) |>
+  left_join(
+    policy_panel |>
+      select(state, year, month, legal_level_mid) |>
+      rename(
+        exposure_year = year,
+        exposure_month = month
+      ),
+    by = c("state", "exposure_year", "exposure_month")
+  ) |>
+  mutate(
+    binary_exposure = case_when(
+      is.na(legal_level_mid) ~ NA_integer_,
+      legal_level_mid %in% c(0,1) ~ 0L,
+      TRUE ~ 1L
+    )
+  )
+  
+write.csv(survey_with_policy, "../data/survey_with_policy.csv")
+```
+
+# Parallel Trend Assumption
+
+States are grouped using the full monthly policy panel (January 2017 to
+December 2025) rather than comparing December 2021 with December 2022.
+A state is "Changed" if it ever had a ban at 12-15 weeks or stricter
+(the same definition as `binary_exposure = 1`), and "Never changed"
+otherwise. Because exposure is lagged 10 months, the 2022 wave is a
+pre-period wave (exposure months March 2021 to February 2022); 2024 and
+2025 are post-period waves.
+
+```{r pt-groups}
+# Classify each state using the FULL monthly policy panel (Jan 2017 - Dec 2025)
+# group_def = "binary": "Changed" = state ever had a ban at 12-15 weeks or
+#                       stricter (level >= 2), i.e. ever had binary_exposure = 1.
+#                       This matches the exposure used in the DiD models.
+# group_def = "any":    "Changed" = any change in legal_level_mid at all,
+#                       including moves between levels 0 and 1.
+group_def <- "binary"
+
+state_groups <- policy_panel |>
+  arrange(state, year, month) |>
+  group_by(state) |>
+  summarise(
+    ever_restrictive  = any(legal_level_mid >= 2),
+    any_level_change  = n_distinct(legal_level_mid) > 1,
+    first_restrictive = if (any(legal_level_mid >= 2)) {
+      min(make_date(year, month, 1)[legal_level_mid >= 2])
+    } else {
+      as.Date(NA)
+    },
+    levels_seen = paste(sort(unique(legal_level_mid)), collapse = ", "),
+    .groups = "drop"
+  ) |>
+  mutate(
+    changed = if (group_def == "binary") ever_restrictive else any_level_change,
+    group   = factor(if_else(changed, "Changed ban level", "Never changed"),
+                     levels = c("Never changed", "Changed ban level"))
+  )
+
+# Which states are in each group, and when the changed states first moved
+state_groups |>
+  group_by(group) |>
+  summarise(n_states = n(),
+            states = paste(sort(state), collapse = ", "),
+            .groups = "drop")
+
+state_groups |>
+  filter(changed) |>
+  arrange(first_restrictive) |>
+  select(state, first_restrictive, levels_seen)
+```
+
+```{r pt-plot}
+# State-by-wave prevalence, then the unweighted mean across states in each group.
+# Note on timing: with the 10-month exposure lag, the 2022 wave's exposure months
+# are Mar 2021 - Feb 2022, so 2022 is still a PRE-period wave. The first wave
+# with post-Dobbs exposure is 2024 (exposure Mar 2023 - Feb 2024).
+waves <- c(2017, 2019, 2022, 2024, 2025)
+
+state_wave <- survey_with_policy |>
+  filter(year %in% waves, !is.na(pregnant)) |>
+  inner_join(state_groups |> select(state, group), by = "state") |>
+  group_by(state, group, year) |>
+  summarise(prevalence = mean(pregnant), n_resp = n(), .groups = "drop")
+
+pt_data <- state_wave |>
+  group_by(group, year) |>
+  summarise(
+    mean_prev = mean(prevalence),
+    se        = sd(prevalence) / sqrt(n()),
+    n_states  = n(),
+    n_resp    = sum(n_resp),
+    .groups = "drop"
+  ) |>
+  mutate(lo = mean_prev - 1.96 * se, hi = mean_prev + 1.96 * se)
+
+pt_data
+
+p_pt <- ggplot(pt_data, aes(x = year, y = mean_prev, colour = group, group = group)) +
+  geom_vline(xintercept = 2023, linetype = "dashed", colour = "grey40") +
+  annotate("text", x = 2023, y = Inf, vjust = 1.5, hjust = 0.5, size = 3,
+           label = "Post-Dobbs exposure begins\n(7-month lag)") +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.25,
+                position = position_dodge(width = 0.3)) +
+  geom_line(linewidth = 1, position = position_dodge(width = 0.3)) +
+  geom_point(size = 2, position = position_dodge(width = 0.3)) +
+  scale_x_continuous(breaks = waves) +
+  scale_y_continuous(labels = scales::label_percent(accuracy = 0.1)) +
+  scale_colour_manual(values = c("Never changed" = "#2c7bb6",
+                                 "Changed ban level" = "#d7191c")) +
+  labs(
+    x = "Survey wave (interview year)", y = "Current pregnancy prevalence",
+    colour = NULL,
+    title = "Pregnancy prevalence: states that changed vs never changed ban level"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    axis.title   = element_text(size = 14),
+    axis.text    = element_text(size = 12), 
+    legend.text  = element_text(size = 13),  
+    legend.title = element_text(size = 13),
+    plot.title   = element_text(size = 14)
+    )
+
+p_pt
+```
+
+Monthly (or quarterly) version of the same comparison. Lines are broken
+between survey years that are not in the analysis. Set `time_unit <- "quarter"`
+for a less noisy view.
+
+```{r pt-plot-monthly}
+# Parallel trends by interview month (or quarter).
+# Pregnancy prevalence is pooled across all women in each group and month.
+# State-month cells (~100-200 women, ~3% pregnant) are too thin to average state
+# by state, so this pools individuals; larger states therefore count more.
+time_unit <- "month"   # "month" or "quarter"
+roll_k    <- 1         # set to 3 for a centred 3-month moving average
+
+monthly_pt <- survey_with_policy |>
+  filter(year %in% waves, !is.na(pregnant)) |>
+  inner_join(state_groups |> select(state, group), by = "state") |>
+  mutate(period_date = floor_date(make_date(year, month, 1),
+                                  unit = if (time_unit == "month") "month" else "quarter")) |>
+  group_by(group, wave = year, period_date) |>
+  summarise(n_preg = sum(pregnant), n = n(), .groups = "drop") |>
+  arrange(group, period_date) |>
+  group_by(group, wave) |>
+  mutate(
+    # optional moving average within each wave (never across the gaps between waves)
+    n_preg_s = if (roll_k > 1) stats::filter(n_preg, rep(1, roll_k), sides = 2) else n_preg,
+    n_s      = if (roll_k > 1) stats::filter(n, rep(1, roll_k), sides = 2) else n,
+    prev     = as.numeric(n_preg_s / n_s),
+    se       = sqrt(prev * (1 - prev) / as.numeric(n_s)),
+    lo = prev - 1.96 * se, hi = prev + 1.96 * se
+  ) |>
+  ungroup()
+
+# First interviews whose lagged exposure month is post-Dobbs:
+# July 2022 (first month with a ban on the 15th) + 7 months = February 2023
+first_post <- as.Date("2023-02-01")
+
+p_pt_month <- ggplot(monthly_pt,
+                     aes(x = period_date, y = prev, colour = group, fill = group,
+                         group = interaction(group, wave))) +
+  geom_ribbon(aes(ymin = lo, ymax = hi), alpha = 0.15, colour = NA, na.rm = TRUE) +
+  geom_line(linewidth = 0.7, na.rm = TRUE) +
+  geom_point(size = 1.2, na.rm = TRUE) +
+  geom_vline(xintercept = first_post, linetype = "dashed", colour = "grey40") +
+  annotate("text", x = first_post, y = Inf, vjust = 1.5, size = 3,
+           label = "Post-Dobbs exposure begins\n(7-month lag)") +
+  scale_x_date(date_breaks = "1 year", date_labels = "%Y") +
+  scale_y_continuous(labels = scales::label_percent(accuracy = 0.1)) +
+  scale_colour_manual(values = c("Never changed" = "#2c7bb6", "Changed ban level" = "#d7191c")) +
+  scale_fill_manual(values = c("Never changed" = "#2c7bb6", "Changed ban level" = "#d7191c")) +
+  labs(
+    x = paste("Interview", time_unit), y = "Current pregnancy prevalence",
+    colour = NULL, fill = NULL,
+    title = paste0("Pregnancy prevalence by interview ", time_unit)
+  ) +
+  theme_minimal() +
+    theme(
+    legend.position = "bottom",
+    axis.title   = element_text(size = 14),
+    axis.text    = element_text(size = 12), 
+    legend.text  = element_text(size = 13),  
+    legend.title = element_text(size = 13),
+    plot.title   = element_text(size = 14)
+    )
+
+p_pt_month
+```
+
+The event study below formally tests the parallel-trends assumption. The
+2017 and 2019 coefficients compare the gap between changed and
+never-changed states with the gap in 2022; estimates close to zero (and a
+non-significant joint test) support parallel pre-trends.
+
+```{r pt-event-study}
+library(sandwich)
+library(lmtest)
+# Formal check: event-study DiD with the 2022 wave as the reference.
+# Coefficients for 2017 and 2019 test for pre-trends (should be ~0);
+# 2024 and 2025 are the post-period differences.
+es_dat <- survey_with_policy |>
+  filter(year %in% waves, !is.na(pregnant)) |>
+  inner_join(state_groups |> select(state, changed), by = "state") |>
+  mutate(
+    changed = as.integer(changed),
+    ch_2017 = changed * (year == 2017),
+    ch_2019 = changed * (year == 2019),
+    ch_2024 = changed * (year == 2024),
+    ch_2025 = changed * (year == 2025)
+  )
+
+m_es <- lm(
+  pregnant ~ ch_2017 + ch_2019 + ch_2024 + ch_2025 +
+    factor(state) + factor(year) + factor(exposure_month),
+  data = es_dat
+)
+V_es <- vcovCL(m_es, cluster = es_dat$state, type = "HC1")
+
+es_terms <- c("ch_2017", "ch_2019", "ch_2024", "ch_2025")
+es_res <- tibble(
+  year     = c(2017, 2019, 2024, 2025),
+  estimate = coef(m_es)[es_terms],
+  se       = sqrt(diag(V_es)[es_terms])
+) |>
+  bind_rows(tibble(year = 2022, estimate = 0, se = 0)) |>
+  arrange(year) |>
+  mutate(lo = estimate - 1.96 * se, hi = estimate + 1.96 * se)
+
+# Joint Wald test that both pre-period coefficients are zero
+b_pre <- coef(m_es)[c("ch_2017", "ch_2019")]
+V_pre <- V_es[c("ch_2017", "ch_2019"), c("ch_2017", "ch_2019")]
+wald  <- as.numeric(t(b_pre) %*% solve(V_pre) %*% b_pre)
+p_pre <- pchisq(wald, df = 2, lower.tail = FALSE)
+
+es_res
+cat("Joint pre-trend test (2017 = 2019 = 0): chi2(2) =", round(wald, 2),
+    ", p =", format.pval(p_pre, digits = 3), "\n")
+
+p_es <- ggplot(es_res, aes(x = year, y = estimate)) +
+  geom_hline(yintercept = 0, colour = "grey50") +
+  geom_vline(xintercept = 2023, linetype = "dashed", colour = "grey40") +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.2) +
+  geom_point(size = 2.5) +
+  scale_x_continuous(breaks = waves) +
+  scale_y_continuous(labels = function(x) paste0(round(100 * x, 2), " pp")) +
+  labs(
+    x = "Survey wave", y = "Difference vs 2022 (changed - never changed)",
+    title = "Event-study estimates (reference wave = 2022)",
+    caption = paste0(
+      "State, wave, and exposure-month fixed effects; 95% CIs clustered by state.\n",
+      "Joint pre-trend test p = ", format.pval(p_pre, digits = 3), "."
+    )
+  ) +
+  theme_minimal()
+
+p_es
+```
+
+# linear probability model with state and year fixed effects
+
+$$
+Y_{ist} = \beta_1 \cdot \mathrm{BanSecondTri}_{st} + 
+\beta_2 \cdot \mathrm{Ban15}_{st} + 
+\beta_3 \cdot \mathrm{Ban6}_{st} + 
+\beta_4 \cdot \mathrm{BanTotal}_{st} +
+X_{ist} \cdot \gamma + \alpha_s + \lambda_t + \varepsilon_{ist}
+$$ We control for state and survey year fixed effects in addition to the
+following covariates.
+
+`education` = educational attainment (1=no high school; 2=high school, 3
+= some college, 4 = college, 5 = graduate, 9 = don't know)
+
+`household income` = income categories (1=less than 15k, 2=15k to 25k,
+3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or
+more, 9=don't know)
+
+`insurance` = Respondents aged 18-64 who have any form of health
+insurance (1=yes, 2=no, 9=don't know)
+
+`race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native
+american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial, 9=don't
+know)
+
+```{r}
+vars <- c("pregnant", "binary_exposure", "state", "year", "exposure_month")
+dat <- survey_with_policy[complete.cases(survey_with_policy[vars]), ]
+
+dat$state           <- factor(dat$state)
+dat$year            <- factor(dat$year)
+dat$exposure_month  <- factor(dat$exposure_month)
+dat$binary_exposure <- factor(dat$binary_exposure)
+
+m0 <- lm(pregnant ~ state + year + exposure_month, data = dat)
+m1 <- update(m0, . ~ . + binary_exposure)
+
+#1 if exposure adds an estimable coefficient after those fixed effects; 0 means coefficients can't be separately estimated
+m1$rank - m0$rank
+
+table(dat$binary_exposure, dat$pregnant)
+#summary(m1)$coefficients
+```
+Since the rank difference is 1, the coefficient for the binary exposure is estimable 
+and the linear probability model without covariates is well-saturated.
+
+```{r}
+covars <- c(
+  "state", "year", "exposure_month",
+  "ageg5yr", "educa", "race", "income", "insurance"
+)
+
+needed <- c("pregnant", "binary_exposure", covars)
+
+dat2 <- survey_with_policy[
+  complete.cases(survey_with_policy[needed]),
+]
+
+factor_vars <- c("binary_exposure", covars)
+dat2[factor_vars] <- lapply(dat2[factor_vars], factor)
+
+m0 <- lm(
+  reformulate(covars, response = "pregnant"),
+  data = dat2
+)
+
+m1 <- lm(
+  reformulate(c("binary_exposure", covars), response = "pregnant"),
+  data = dat2
+)
+
+m1$rank - m0$rank
+```
+Similarly, since the rank difference is 1, the coefficient for the binary exposure adjusted for the covariates is estimable and thus the linear probability model is well-saturated.
+
+```{r}
+library(sandwich)
+library(lmtest)
+
+mod_wo_cov <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
+                   as.factor(year) + as.factor(exposure_month), 
+                 survey_with_policy)
+
+clustered_res_1 <- coeftest(
+  mod_wo_cov,
+  vcov. = vcovCL(
+    mod_wo_cov,
+    cluster = survey_with_policy$state,
+    type = "HC1"
+  )
+)
+
+mod_w_cov <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
+                  as.factor(year) + as.factor(exposure_month) + 
+                  as.factor(ageg5yr) + as.factor(race) + 
+                  as.factor(educa) + as.factor(income) + 
+                  as.factor(insurance), 
+                survey_with_policy)
+
+clustered_res_2 <- coeftest(
+  mod_w_cov,
+  vcov. = vcovCL(
+    mod_w_cov,
+    cluster = survey_with_policy$state,
+    type = "HC1"
+  )
+)
+
+```
+
+```{r}
+policy_labels <- c(
+  "1" = "Restrictive ban"
+)
+
+policy_rows <- function(coefs, model_label, term_prefix) {
+  coefs <- as.matrix(coefs)
+
+  # Find the p-value column (for example, Pr(>|t|) or Pr(>|z|))
+  p_col <- grep("^Pr\\(", colnames(coefs), value = TRUE)
+
+  if (length(p_col) != 1) {
+    stop("Could not uniquely identify the p-value column.")
+  }
+
+  codes <- names(policy_labels)
+  terms <- paste0(term_prefix, codes)
+
+  missing_terms <- setdiff(terms, rownames(coefs))
+  if (length(missing_terms) > 0) {
+    stop(
+      "Could not find coefficient(s): ",
+      paste(missing_terms, collapse = ", ")
+    )
+  }
+
+  p_values <- as.numeric(coefs[terms, p_col])
+
+  tibble(
+    Model = model_label,
+    Policy = unname(policy_labels[codes]),
+    Estimate = 100 * as.numeric(coefs[terms, "Estimate"]),
+    SE = 100 * as.numeric(coefs[terms, "Std. Error"]),
+    `p-value` = format.pval(p_values, digits = 3, eps = 0.001)
+  )
+}
+
+
+policy_results <- bind_rows(
+  policy_rows(
+    clustered_res_1,
+    "State, year, and month controls with no covariate adjustments",
+    "as.factor(binary_exposure)"
+  ),
+  policy_rows(
+    clustered_res_2,
+    "State, year, and month controls with covariate adjustments",
+    "as.factor(binary_exposure)"
+  )
+)
+
+knitr::kable(
+  policy_results,
+  digits = 2,
+  row.names = FALSE,
+  col.names = c("Model", "Policy", "Estimate (pp)", "SE (pp)", "p-value")
+)
+```
