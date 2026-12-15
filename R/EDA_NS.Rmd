@@ -59,7 +59,7 @@ dat17 <- read_xpt("../data/LLCP2017.XPT")
 `INSURANCE` = Respondents aged 18-64 who have any form of health insurance (1=yes, 2=no, 9=don't know)
 - consider finding a database that focuses on Medicaid access at the state level and use this as a confounder to address omitted variable bias at the state level
 
-`RACE` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial,9=don't know)
+`RACE` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native american, 4=nh asian, 5=nh native hawaiian, 6= native 7=nh multiracial,9=don't know)
 
 `HLTHCVR1`(2017,2019) / PRIMINSR (2022) / PRIMINS2 (2024, 2025) = What is the primary source of your health care coverage? Is it…
 

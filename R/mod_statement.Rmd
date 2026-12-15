@@ -1,0 +1,105 @@
+---
+title: "mod_statement"
+output: html_document
+---
+
+$$
+Y_{i,s,t}
+=
+\beta\,\mathrm{Ban}_{s,m^{*}}
++
+\boldsymbol{\gamma}^{\top}\mathbf{X}_{i,s,t}
++
+\alpha_s+\lambda_t+\delta_{m^{*}}+\epsilon_{i,s,t}.
+$$
+
+Here, $\mathrm{Ban}_{s,m^{*}}$ is an indicator for a 12-15-week ban or
+stricter, measured in state $s$ in the lagged month $m^{*}$. The model
+includes state, interview-year, and exposure month-of-year fixed
+effects. The adjusted model includes the covariates in
+$\mathbf{X}_{i,s,t}=(X_{1,i,s,t},X_{2,i,s,t},X_{3,i,s,t},X_{4,i,s,t})^{\top}$.
+
+**Covariates**
+
+-   **Education (**$X_1$): 1 = less than high school; 2 = high school; 3
+    = some college; 4 = college; 5 = graduate; 9 = don't know.
+-   **Household income (**$X_2$): 1 = less than \$15,000; 2 =
+    \$15,000--\$25,000; 3 = \$25,000--\$35,000; 4 = \$35,000--\$50,000;
+    5 = \$50,000--\$100,000; 6 = \$100,000--\$200,000; 7 = \$200,000 or
+    more; 9 = don't know.
+-   **Health insurance (**$X_3$; respondents aged 18--64): 1 = yes; 2 =
+    no; 9 = don't know.
+-   **Race/ethnicity (**$X_4$): 1 = non-Hispanic White; 2 = non-Hispanic
+    Black; 3 = non-Hispanic Native American; 4 = non-Hispanic Asian; 5 =
+    non-Hispanic Native Hawaiian; 7 = non-Hispanic multiracial; 9 =
+    don't know.
+
+$$
+Y_{i,s,t}
+=
+\beta\,\mathrm{Ban}_{s,m^{*}}
++
+\boldsymbol{\gamma}^{\top}\mathbf{X}_{i,s,t}
++
+\alpha_s
++
+\lambda_t
++
+\delta_{m^{*}}
++
+\epsilon_{i,s,t},
+$$
+
+where
+
+$$
+\mathrm{Ban}_{s,m^{*}}
+=
+\mathbf{1}\!\left\{
+\text{ban}_{s,m^{*}}\text{ is a 12--15-week ban or stricter}
+\right\},
+\qquad
+\mathbf{X}_{i,s,t}
+=
+\begin{pmatrix}
+X_{1,i,s,t}\\
+X_{2,i,s,t}\\
+X_{3,i,s,t}\\
+X_{4,i,s,t}
+\end{pmatrix}.
+$$
+
+The covariates are defined as follows:
+
+$$
+\begin{aligned}
+X_{1,i,s,t} &= \text{educational attainment},\\
+&\quad 1=\text{less than high school},\quad
+2=\text{high school},\quad
+3=\text{some college},\\
+&\quad 4=\text{college},\quad
+5=\text{graduate},\quad
+9=\text{don't know};\\[4pt]
+X_{2,i,s,t} &= \text{household income category},\\
+&\quad 1=\text{less than \$15,000},\quad
+2=\text{\$15,000--\$25,000},\quad
+3=\text{\$25,000--\$35,000},\\
+&\quad 4=\text{\$35,000--\$50,000},\quad
+5=\text{\$50,000--\$100,000},\\
+&\quad 6=\text{\$100,000--\$200,000},\quad
+7=\text{\$200,000 or more},\quad
+9=\text{don't know};\\[4pt]
+X_{3,i,s,t} &= \text{health insurance status for respondents aged 18--64},\\
+&\quad 1=\text{yes},\quad
+2=\text{no},\quad
+9=\text{don't know};\\[4pt]
+X_{4,i,s,t} &= \text{race/ethnicity},\\
+&\quad 1=\text{non-Hispanic White},\quad
+2=\text{non-Hispanic Black},\\
+&\quad 3=\text{non-Hispanic Native American},\quad
+4=\text{non-Hispanic Asian},\\
+&\quad 5=\text{non-Hispanic Native Hawaiian},\quad
+7=\text{non-Hispanic multiracial},\\
+&\quad 9=\text{don't know}.
+\end{aligned}
+$$

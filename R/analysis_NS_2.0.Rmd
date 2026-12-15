@@ -1,6 +1,5 @@
 ---
 title: "Preliminary Analysis 2.0"
-author: Nyah Strickland
 format:
   pdf:
     include-in-header:
@@ -303,30 +302,125 @@ p_transition <- ggplot(
 p_transition
 ```
 
-# linear probability model with state and year fixed effects
+# Linear probability model with state and year fixed effects
 
 $$
-Y_{ist} = \beta_1 \cdot \mathrm{BanSecondTri}_{st} + 
-\beta_2 \cdot \mathrm{Ban15}_{st} + 
-\beta_3 \cdot \mathrm{Ban6}_{st} + 
-\beta_4 \cdot \mathrm{BanTotal}_{st} +
-X_{ist} \cdot \gamma + \alpha_s + \lambda_t + \varepsilon_{ist}
-$$ We control for state and survey year fixed effects in addition to the
+Y_{i,s,t}
+=
+\beta\,\mathrm{Ban}_{s,m^{*}}
++
+\boldsymbol{\gamma}^{\top}\mathbf{X}_{i,s,t}
++
+\alpha_s+\lambda_t+\delta_{m^{*}}+\epsilon_{i,s,t}.
+$$
+
+Here, $\mathrm{Ban}_{s,m^{*}}$ is an indicator for a 12-15-week ban or
+stricter, measured in state $s$ in the lagged month $m^{*}$. The model
+includes state, interview-year, and exposure month-of-year fixed
+effects. The adjusted model includes the covariates in
+$\mathbf{X}_{i,s,t}=(X_{1,i,s,t},X_{2,i,s,t},X_{3,i,s,t},X_{4,i,s,t})^{\top}$.
+
+**Covariates**
+
+-   **Education (**$X_1$): 1 = less than high school; 2 = high school; 3
+    = some college; 4 = college; 5 = graduate; 9 = don't know.
+-   **Household income (**$X_2$): 1 = less than \$15,000; 2 =
+    \$15,000--\$25,000; 3 = \$25,000--\$35,000; 4 = \$35,000--\$50,000;
+    5 = \$50,000--\$100,000; 6 = \$100,000--\$200,000; 7 = \$200,000 or
+    more; 9 = don't know.
+-   **Health insurance (**$X_3$; respondents aged 18--64): 1 = yes; 2 =
+    no; 9 = don't know.
+-   **Race/ethnicity (**$X_4$): 1 = non-Hispanic White; 2 = non-Hispanic
+    Black; 3 = non-Hispanic Native American; 4 = non-Hispanic Asian; 5 =
+    non-Hispanic Native Hawaiian; 7 = non-Hispanic multiracial; 9 =
+    don't know.
+
+$$
+Y_{i,s,t}
+=
+\beta\,\mathrm{Ban}_{s,m^{*}}
++
+\boldsymbol{\gamma}^{\top}\mathbf{X}_{i,s,t}
++
+\alpha_s
++
+\lambda_t
++
+\delta_{m^{*}}
++
+\epsilon_{i,s,t},
+$$
+
+where
+
+$$
+\mathrm{Ban}_{s,m^{*}}
+=
+\mathbf{1}\!\left\{
+\text{ban}_{s,m^{*}}\text{ is a 12--15-week ban or stricter}
+\right\},
+\qquad
+\mathbf{X}_{i,s,t}
+=
+\begin{pmatrix}
+X_{1,i,s,t}\\
+X_{2,i,s,t}\\
+X_{3,i,s,t}\\
+X_{4,i,s,t}
+\end{pmatrix}.
+$$
+
+The covariates are defined as follows:
+
+$$
+\begin{aligned}
+X_{1,i,s,t} &= \text{educational attainment},\\
+&\quad 1=\text{less than high school},\quad
+2=\text{high school},\quad
+3=\text{some college},\\
+&\quad 4=\text{college},\quad
+5=\text{graduate},\quad
+9=\text{don't know};\\[4pt]
+X_{2,i,s,t} &= \text{household income category},\\
+&\quad 1=\text{less than \$15,000},\quad
+2=\text{\$15,000--\$25,000},\quad
+3=\text{\$25,000--\$35,000},\\
+&\quad 4=\text{\$35,000--\$50,000},\quad
+5=\text{\$50,000--\$100,000},\\
+&\quad 6=\text{\$100,000--\$200,000},\quad
+7=\text{\$200,000 or more},\quad
+9=\text{don't know};\\[4pt]
+X_{3,i,s,t} &= \text{health insurance status for respondents aged 18--64},\\
+&\quad 1=\text{yes},\quad
+2=\text{no},\quad
+9=\text{don't know};\\[4pt]
+X_{4,i,s,t} &= \text{race/ethnicity},\\
+&\quad 1=\text{non-Hispanic White},\quad
+2=\text{non-Hispanic Black},\\
+&\quad 3=\text{non-Hispanic Native American},\quad
+4=\text{non-Hispanic Asian},\\
+&\quad 5=\text{non-Hispanic Native Hawaiian},\quad
+7=\text{non-Hispanic multiracial},\\
+&\quad 9=\text{don't know}.
+\end{aligned}
+$$
+
+We control for state and survey year fixed effects in addition to the
 following covariates.
 
-`education` = educational attainment (1=no high school; 2=high school, 3
-= some college, 4 = college, 5 = graduate, 9 = don't know)
+X_1 = `education` = educational attainment (1=no high school; 2=high
+school, 3 = some college, 4 = college, 5 = graduate, 9 = don't know)
 
-`household income` = income categories (1=less than 15k, 2=15k to 25k,
-3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or
-more, 9=don't know)
+X_2 `household income` = income categories (1=less than 15k, 2=15k to
+25k, 3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k
+or more, 9=don't know)
 
-`insurance` = Respondents aged 18-64 who have any form of health
+X_3 `insurance` = Respondents aged 18-64 who have any form of health
 insurance (1=yes, 2=no, 9=don't know)
 
-`race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native
-american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial, 9=don't
-know)
+X\_ 4`race` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh
+native american, 4=nh asian, 5=nh native hawaiian, 7=nh multiracial,
+9=don't know)
 
 ```{r}
 vars <- c("pregnant", "binary_exposure", "state", "year", "exposure_month")
@@ -346,8 +440,10 @@ m1$rank - m0$rank
 table(dat$binary_exposure, dat$pregnant)
 #summary(m1)$coefficients
 ```
-Since the rank difference is 1, the coefficient for the binary exposure is estimable 
-and the linear probability model without covariates is well-saturated.
+
+Since the rank difference is 1, the coefficient for the binary exposure
+is estimable and the linear probability model without covariates is
+well-saturated.
 
 ```{r}
 covars <- c(
@@ -376,7 +472,10 @@ m1 <- lm(
 
 m1$rank - m0$rank
 ```
-Similarly, since the rank difference is 1, the coefficient for the binary exposure adjusted for the covariates is estimable and thus the linear probability model is well-saturated.
+
+Similarly, since the rank difference is 1, the coefficient for the
+binary exposure adjusted for the covariates is estimable and thus the
+linear probability model is well-saturated.
 
 ```{r}
 library(sandwich)
@@ -397,7 +496,7 @@ clustered_res_1 <- coeftest(
 
 mod_w_cov <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
                   as.factor(year) + as.factor(exposure_month) + 
-                  as.factor(ageg5yr) + as.factor(race) + 
+                 as.factor(race) + 
                   as.factor(educa) + as.factor(income) + 
                   as.factor(insurance), 
                 survey_with_policy)
@@ -468,6 +567,281 @@ knitr::kable(
   policy_results,
   digits = 2,
   row.names = FALSE,
-  col.names = c("Model", "Policy", "Estimate (pp)", "SE (pp)", "p-value")
+  col.names = c("Model", "Policy","Estimate (pp)", "SE (pp)", "p-value")
 )
 ```
+
+# Secondary Analysis: heterogeneity subgroup analysis
+Secondary question (heterogeneity): Did the effect differ by age, race and ethnicity, educational attainment, health insurance coverage, and income?
+
+Hypothesis: Effects are larger among women with fewer resources to obtain care outside their state: younger, Black and Hispanic, uninsured, low-income, and less-educated women.
+
+`EDUCA` = What is the highest grade or year of school you completed? (1=no high school, 2=high school, 3=some college,4=college,9=don't know)
+
+`INCOME` = income categories (1=less than 15k, 2=15k to 25k, 3= 25k to 35k, 4= 35k to 50k, 5=50k to 100k, 6=100k to 200k, 7=200k or more, 9=don't know)
+
+`INSURANCE` = Respondents aged 18-64 who have any form of health insurance (1=yes, 2=no, 9=don't know)
+- consider finding a database that focuses on Medicaid access at the state level and use this as a confounder to address omitted variable bias at the state level
+
+`RACE` = Race/ethnicity categories (1=nh white, 2=nh black, 3=nh native american, 4=nh asian, 5=nh native hawaiian,6=Other race, non-Hispanic, 7=nh multiracial, 8=Hispanic, 9=don't know)
+
+```{r}
+survey_with_policy |> select(educa) |> unique()
+
+survey_with_policy |> select(income) |> unique()
+
+survey_with_policy |> select(insurance) |> unique()
+
+survey_with_policy |> tabyl(race)
+```
+
+
+```{r}
+hetero_model <- lm(pregnant ~ as.factor(binary_exposure) + as.factor(state) + 
+                  as.factor(year) + as.factor(exposure_month) + 
+                 as.factor(race)*as.factor(binary_exposure) + 
+                  as.factor(educa)*as.factor(binary_exposure) + as.factor(income)*as.factor(binary_exposure) + 
+                  as.factor(insurance)*as.factor(binary_exposure), 
+                survey_with_policy |> 
+                  mutate(
+                    educa = relevel(
+                    factor(case_when(
+                        is.na(educa) ~ NA_real_,
+                        educa <= 3 ~ 0,
+                        educa %in% c(4,5) ~ 1)), ref = "0"),
+                  insurance = relevel(
+                    factor(case_when(
+                    insurance  == 2 ~ 0,
+                    TRUE ~ insurance
+                  )), ref = "0"),
+                  income = relevel(
+                    factor(case_when(
+                        income <= 4 ~ 0,
+                        income %in% 5:7 ~ 1,
+                        TRUE ~ income,)), ref = "0"),
+                  race = relevel(
+                    factor(case_when(
+                     # code groups with small samples under 3 and label as other
+                        race %in% c(3, 5, 6, 7) ~ 3,
+                        race == 8 ~ 5,
+                        race == 9 ~ 6,
+                        TRUE ~ race,)), ref = "1")
+                  )
+                  )
+```
+
+```{r}
+
+coef_labels <- c(
+  "as.factor(binary_exposure)1" = "Binary Ban",
+  "as.factor(educa)1" = "College degree", 
+  "as.factor(race)2" = "Black",
+  "as.factor(race)3" = "Other",
+  "as.factor(race)4" = "Asian",
+  "as.factor(race)5" = "Hispanic",
+  "as.factor(race)6" = "Don't know race",
+  "as.factor(income)1" = "Greater than 50k",
+  "as.factor(income)9" = "Don't know income",
+  "as.factor(insurance)1" = "Has insurance",
+  "as.factor(insurance)9" = "Don't know insurance"
+)
+
+label_term <- function(term) {
+  parts <- strsplit(term, ":", fixed = TRUE)[[1]]
+  labels <- unname(coef_labels[parts])
+  labels[is.na(labels)] <- parts[is.na(labels)]
+  paste(labels, collapse = " × ")
+}
+```
+
+```{r}
+library(sandwich)
+library(dplyr)
+library(knitr)
+
+mf <- model.frame(hetero_model)
+names(mf)  # Check the exact state column name
+
+cluster_state <- mf[["as.factor(state)"]]
+stopifnot(!is.null(cluster_state),
+          length(cluster_state) == nobs(hetero_model))
+
+V_cluster <- sandwich::vcovCL(
+  hetero_model,
+  cluster = cluster_state,
+  type = "HC1"
+)
+
+# cluster_state must have one state value per observation in hetero_model
+stopifnot(length(cluster_state) == nobs(hetero_model))
+
+# Calculate state-clustered covariance matrix
+V_cluster <- sandwich::vcovCL(
+  hetero_model,
+  cluster = cluster_state,
+  type = "HC1"
+)
+
+beta <- coef(hetero_model)
+coef_names <- names(beta)
+coef_parts <- strsplit(coef_names, ":", fixed = TRUE)
+
+vars_to_test <- c("race", "educa", "income", "insurance")
+n_states <- length(unique(cluster_state))
+
+interaction_tests <- lapply(vars_to_test, function(v) {
+  matched <- vapply(coef_parts, function(parts) {
+    has_variable <- any(grepl(
+      paste0("^as.factor\\(", v, "\\)"),
+      parts
+    ))
+    has_exposure <- any(grepl(
+      "^as.factor\\(binary_exposure\\)",
+      parts
+    ))
+    has_variable && has_exposure
+  }, logical(1))
+
+  terms_to_test <- coef_names[matched]
+
+  # Exclude any aliased (NA) coefficients, if present
+  terms_to_test <- terms_to_test[
+    !is.na(beta[terms_to_test])
+  ]
+
+  if (length(terms_to_test) == 0) {
+    stop("No estimable interaction coefficients found for ", v)
+  }
+
+  b <- beta[terms_to_test]
+  V <- V_cluster[terms_to_test, terms_to_test, drop = FALSE]
+
+  # Joint Wald statistic for the null that all block coefficients are zero
+  wald_chisq <- drop(crossprod(b, solve(V, b)))
+  q <- length(terms_to_test)
+
+  # Approximate F test using number of states minus 1 denominator df
+  f_stat <- wald_chisq / q
+  df_denom <- n_states - 1
+
+  data.frame(
+    `Interaction block` = paste(v, "× binary_exposure"),
+    `Coefficients tested` = q,
+    `F statistic` = f_stat,
+    `Numerator df` = q,
+    `Denominator df` = df_denom,
+    `p-value` = pf(f_stat, q, df_denom, lower.tail = FALSE),
+    check.names = FALSE
+  )
+})
+
+interaction_table <- bind_rows(interaction_tests)
+
+knitr::kable(interaction_table, digits = 3)
+```
+
+```{r}
+# Assumes coef_labels, hetero_model, cluster_state, and V_cluster
+# have already been created.
+
+beta <- coef(hetero_model)
+coef_names <- names(beta)
+coef_parts <- strsplit(coef_names, ":", fixed = TRUE)
+
+n_states <- length(unique(cluster_state))
+
+# Turn model coefficient names into readable interaction labels,
+# omitting the binary_exposure component.
+label_term <- function(term) {
+  parts <- strsplit(term, ":", fixed = TRUE)[[1]]
+  parts <- parts[!grepl("^as.factor\\(binary_exposure\\)", parts)]
+
+  labels <- unname(coef_labels[parts])
+  labels[is.na(labels)] <- parts[is.na(labels)]
+
+  paste(labels, collapse = " × ")
+}
+
+# Calculate one joint p-value for each interaction block, and associate
+# that p-value with each coefficient in the block.
+vars_to_test <- c("race", "educa", "income", "insurance")
+block_p_by_term <- setNames(rep(NA_real_, length(coef_names)), coef_names)
+
+for (v in vars_to_test) {
+  matched <- vapply(coef_parts, function(parts) {
+    has_variable <- any(grepl(paste0("^as.factor\\(", v, "\\)"), parts))
+    has_exposure <- any(grepl(
+      "^as.factor\\(binary_exposure\\)",
+      parts
+    ))
+    has_variable && has_exposure
+  }, logical(1))
+
+  terms_to_test <- coef_names[matched]
+  terms_to_test <- terms_to_test[
+    !is.na(beta[terms_to_test]) &
+      terms_to_test %in% rownames(V_cluster)
+  ]
+
+  if (length(terms_to_test) == 0) next
+
+  b <- beta[terms_to_test]
+  V_block <- V_cluster[terms_to_test, terms_to_test, drop = FALSE]
+
+  q <- length(terms_to_test)
+  wald_chisq <- as.numeric(crossprod(b, solve(V_block, b)))
+  f_stat <- wald_chisq / q
+
+  # Approximate joint test using number of state clusters - 1 df
+  block_p <- pf(
+    f_stat,
+    df1 = q,
+    df2 = n_states - 1,
+    lower.tail = FALSE
+  )
+
+  block_p_by_term[terms_to_test] <- block_p
+}
+
+# Include only interactions with the exposure.
+interaction_vars <- c("race", "educa", "income", "insurance")
+
+keep <- vapply(coef_parts, function(parts) {
+  has_exposure <- any(grepl(
+    "^as.factor\\(binary_exposure\\)",
+    parts
+  ))
+
+  has_interaction_variable <- any(vapply(interaction_vars, function(v) {
+    any(grepl(paste0("^as.factor\\(", v, "\\)"), parts))
+  }, logical(1)))
+
+  length(parts) > 1 && has_exposure && has_interaction_variable
+}, logical(1)) & !is.na(beta)
+terms <- coef_names[keep]
+estimates <- beta[terms]
+se <- sqrt(diag(V_cluster[terms, terms, drop = FALSE]))
+
+# Convert estimates and standard errors from proportions to percentage points
+estimates_pp <- 100 * estimates
+se_pp <- 100 * se
+
+# 95% confidence intervals in percentage points
+critical_value <- qt(0.975, df = n_states - 1)
+ci_lower_pp <- estimates_pp - critical_value * se_pp
+ci_upper_pp <- estimates_pp + critical_value * se_pp
+
+effect_table <- data.frame(
+  Interaction = vapply(terms, label_term, character(1)),
+  `Effect (percentage points)` = unname(estimates_pp),
+  `Clustered SE (percentage points)` = unname(se_pp),
+  `95% CI (percentage points)` =
+    sprintf("[%.2f, %.2f]", ci_lower_pp, ci_upper_pp),
+  `Joint interaction p-value` = unname(block_p_by_term[terms]),
+  check.names = FALSE
+)
+
+knitr::kable(effect_table, digits = 2, row.names = FALSE)
+```
+
+
