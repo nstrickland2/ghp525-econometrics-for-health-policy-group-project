@@ -840,8 +840,19 @@ effect_table <- data.frame(
   `Joint interaction p-value` = unname(block_p_by_term[terms]),
   check.names = FALSE
 )
+library(kableExtra)
 
-knitr::kable(effect_table, digits = 2, row.names = FALSE)
+name_col <- which(names(effect_table) == "Interaction")  # replace with your column name
+
+knitr::kable(
+  effect_table,
+  format = "latex",
+  digits = 2,
+  row.names = FALSE,
+  booktabs = TRUE
+) |>
+  kable_styling(latex_options = "scale_down") |>
+  column_spec(name_col, width = "4.5cm")
 ```
 
 
