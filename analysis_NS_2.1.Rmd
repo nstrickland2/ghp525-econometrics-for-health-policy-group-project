@@ -99,7 +99,7 @@ survey_with_policy <- survey_dat |>
       TRUE ~ 1L
     )
   )
-  
+library(readr)  
 write.csv(survey_with_policy, "../data/survey_with_policy.csv")
 ```
 
